@@ -22,11 +22,6 @@ import { useTenant } from '../../context/TenantContext';
 import {
   firebaseConfig,
   auth,
-  firestore,
-  collection,
-  getDocs,
-  query,
-  where,
 } from '../../services/firebase';
 import { LibraryPlan } from '../../types';
 
@@ -122,35 +117,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
             throw signInErr;
           }
         } else {
-          // Case 2: Provisioned user check in Firestore (if legacy pending profile exists)
-          let provisionedSuccess = false;
-          try {
-            const q = query(
-              collection(firestore, 'users'),
-              where('email', '==', normalizedEmail)
-            );
-            const snap = await getDocs(q);
-            const matchedDoc = snap.docs
-              .map((d) => d.data() as any)
-              .find((u) => u?.savedPassword && u.savedPassword === password);
-
-            if (matchedDoc) {
-              await signUpWithEmail(
-                normalizedEmail,
-                password,
-                matchedDoc.displayName || normalizedEmail.split('@')[0]
-              );
-              provisionedSuccess = true;
-            }
-          } catch (provisionErr: any) {
-            if (provisionErr?.code !== 'auth/email-already-in-use') {
-              throw provisionErr;
-            }
-          }
-
-          if (!provisionedSuccess) {
-            throw signInErr;
-          }
+          throw signInErr;
         }
       }
       onSuccess?.();

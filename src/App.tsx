@@ -6,6 +6,7 @@ import { Sidebar, NavigationTab } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { ToastContainer } from './components/common/Toast';
 import { LoginPage } from './components/auth/LoginPage';
+import { CompleteLibrarySetupView } from './components/auth/CompleteLibrarySetupView';
 import { TenantProvider, useTenant } from './context/TenantContext';
 import { SuperAdminHQView } from './components/superAdmin/SuperAdminHQView';
 import { TenantAccessBanner } from './components/common/SuspendedNotice';
@@ -319,10 +320,16 @@ function MainApp() {
 
 function AuthenticatedApp() {
   const { user, loading } = useAuth();
-  const { isSuperAdmin, isViewingAsTenant, isSuspended, currentLibrary, returnToSuperAdminHQ } = useTenant();
+  const {
+    loading: tenantLoading,
+    isSuperAdmin,
+    isViewingAsTenant,
+    currentLibrary,
+    returnToSuperAdminHQ,
+  } = useTenant();
 
-  // Full-screen loading while Firebase checks whether a persistent session exists
-  if (loading) {
+  // Full-screen loading while Firebase checks session & resolves tenant workspace
+  if (loading || (user && tenantLoading)) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
         <div className="w-16 h-16 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 mb-4 animate-pulse">
@@ -347,6 +354,11 @@ function AuthenticatedApp() {
   // If user is Global Super Admin and not previewing a specific library, open SuperAdminHQView!
   if (isSuperAdmin && !isViewingAsTenant) {
     return <SuperAdminHQView />;
+  }
+
+  // If signed-in non-super-admin user has no library workspace yet (e.g. first Google sign-in), show setup screen
+  if (!isSuperAdmin && !currentLibrary) {
+    return <CompleteLibrarySetupView />;
   }
 
   // Authenticated: mount data providers and dashboard scoped to tenant (suspended/expired owners get read-only access + status banner)

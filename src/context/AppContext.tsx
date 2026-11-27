@@ -144,7 +144,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (found) return found;
     return {
       id: auth.currentUser?.uid || 'user_active',
-      libraryId: currentLibraryId || 'lib_main',
+      libraryId: currentLibraryId || '',
       email: auth.currentUser?.email || '',
       displayName: auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Library Owner',
       role: (isSuperAdmin ? 'SUPER_ADMIN' : 'OWNER') as Role,
@@ -235,7 +235,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
 
     // Settings listener - tenant specific
-    const settingsDocId = currentLibraryId === 'lib_main' ? 'main_config' : `settings_${currentLibraryId}`;
+    const settingsDocId = `settings_${currentLibraryId}`;
     const unsubSettings = onSnapshot(
       doc(firestore, 'settings', settingsDocId),
       (docSnap) => {
@@ -1141,7 +1141,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const updated = { ...settings, ...newSettings, libraryId: currentLibraryId };
     setSettings(updated);
     StorageService.saveSettings(updated);
-    const settingsDocId = currentLibraryId === 'lib_main' ? 'main_config' : `settings_${currentLibraryId}`;
+    const settingsDocId = `settings_${currentLibraryId}`;
     setDoc(doc(firestore, 'settings', settingsDocId), sanitizeForFirestore(updated), { merge: true }).catch(console.error);
     logActivity('SETTINGS_UPDATED', 'SETTINGS', settings.id, 'Updated library configuration and circulation policies');
     addToast({ type: 'success', title: 'Settings Saved', message: 'Library parameters updated.' });

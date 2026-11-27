@@ -312,6 +312,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [platformLogs, setPlatformLogs] = useState<ActivityLog[]>([]);
   const [platformConfig, setPlatformConfig] = useState<PlatformSaaSConfig>(DEFAULT_PLATFORM_CONFIG);
   const [userAssignedLibraryId, setUserAssignedLibraryId] = useState<string | null>(null);
+  const [userDocResolved, setUserDocResolved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeLibraryId, setActiveLibraryId] = useState<string>(() => {
     return localStorage.getItem('librarypro_active_library_id') || '';
@@ -401,8 +402,10 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   useEffect(() => {
     if (!user || isSuperAdmin) {
       setUserAssignedLibraryId(null);
+      setUserDocResolved(true);
       return;
     }
+    setUserDocResolved(false);
     const unsubUser = onSnapshot(
       doc(firestore, 'users', user.uid),
       (snap) => {
@@ -412,8 +415,12 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
             setUserAssignedLibraryId(data.libraryId);
           }
         }
+        setUserDocResolved(true);
       },
-      (err) => console.warn('User tenant resolution info:', err?.code || err?.message)
+      (err) => {
+        console.warn('User tenant resolution info:', err?.code || err?.message);
+        setUserDocResolved(true);
+      }
     );
     return () => unsubUser();
   }, [user, isSuperAdmin]);
@@ -426,6 +433,11 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       setSubscriptionPayments([]);
       setPlatformLogs([]);
       setLoading(false);
+      return;
+    }
+
+    if (!isSuperAdmin && !userDocResolved) {
+      setLoading(true);
       return;
     }
 
@@ -525,7 +537,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         unsubLibs();
       };
     }
-  }, [user, isSuperAdmin, userAssignedLibraryId]);
+  }, [user, isSuperAdmin, userAssignedLibraryId, userDocResolved]);
 
   // Real aggregate metrics across tenants — ONLY when isSuperAdmin is true!
   const [globalCounts, setGlobalCounts] = useState({
@@ -606,6 +618,40 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [libraries, activeLibraryId, user, isSuperAdmin, userAssignedLibraryId]);
 
   const currentLibraryId = currentLibrary?.id || userAssignedLibraryId || '';
+
+  // Auto-link /users/{uid} with libraryId if an owner signed in (e.g. Google Sign-In or legacy library) without a tenant link
+  useEffect(() => {
+    if (!user || isSuperAdmin || !currentLibrary) return;
+    if (userAssignedLibraryId === currentLibrary.id) return;
+
+    const normalizedEmail = (user.email || '').toLowerCase().trim();
+    const isMatchedOwner =
+      currentLibrary.ownerUid === user.uid ||
+      (normalizedEmail !== '' && currentLibrary.ownerEmail?.toLowerCase().trim() === normalizedEmail);
+
+    if (!isMatchedOwner) return;
+
+    const syncOwnerUserDoc = async () => {
+      try {
+        await setDoc(
+          doc(firestore, 'users', user.uid),
+          sanitizeForFirestore({
+            id: user.uid,
+            libraryId: currentLibrary.id,
+            email: normalizedEmail || currentLibrary.ownerEmail,
+            displayName: user.displayName || currentLibrary.ownerName,
+            role: 'OWNER',
+            status: 'active',
+          }),
+          { merge: true }
+        );
+        setUserAssignedLibraryId(currentLibrary.id);
+      } catch (err) {
+        console.warn('Owner tenant user-doc sync info:', err);
+      }
+    };
+    void syncOwnerUserDoc();
+  }, [user, isSuperAdmin, currentLibrary, userAssignedLibraryId]);
 
   // Subscribe to current library's subscription + subscription payments when signed in as a Library Owner/Staff
   useEffect(() => {
@@ -813,7 +859,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       const libraryId = `lib_${slug}_${Date.now()}`;
 
       // If Super Admin creates a library from HQ with a password, provision Firebase Auth via secondary app
-      let ownerUid = payload.ownerUid || auth.currentUser?.uid || `user_${libraryId}_owner`;
+      let ownerUid = payload.ownerUid || (!isSuperAdmin ? auth.currentUser?.uid : '') || `pending_owner_${libraryId}`;
       if (isSuperAdmin && payload.password) {
         const authRes = await provisionFirebaseAuthUser(
           normalizedEmail,

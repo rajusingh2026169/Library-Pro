@@ -22,6 +22,7 @@ import {
   where,
   writeBatch,
   sanitizeForFirestore,
+  OperationType,
 } from '../services/firebase';
 import { useTenant } from './TenantContext';
 
@@ -256,7 +257,6 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
           if (currentLibrary) {
             updateLibraryDetails(currentLibrary.id, {
               seatCapacityConfigured: true,
-              maxSeats: Math.max(currentLibrary.maxSeats || 0, 1000),
             }).catch(() => {});
           }
         }
@@ -545,6 +545,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 2. Update Student
   const updateStudent = async (id: string, updates: Partial<RRStudent>) => {
+    const blocked = checkWriteAllowed('blockStudentAdmissions');
+    if (blocked) return { success: false, error: blocked };
     try {
       const payload = { ...updates, updatedAt: new Date().toISOString() };
       await updateDoc(doc(firestore, 'rr_students', id), payload);
@@ -572,6 +574,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 3. Deactivate Student & Vacate Seat
   const deactivateStudent = async (id: string) => {
+    const blocked = checkWriteAllowed('blockStudentAdmissions');
+    if (blocked) return { success: false, error: blocked };
     try {
       const student = students.find((s) => s.id === id);
       if (!student) return { success: false, error: 'Student not found.' };
@@ -659,6 +663,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 5. Vacate Seat
   const vacateSeat = async (seatId: string) => {
+    const blocked = checkWriteAllowed('blockSeatChanges');
+    if (blocked) return { success: false, error: blocked };
     try {
       const targetSeat = seats.find((s) => s.id === seatId);
       if (!targetSeat) return { success: false, error: 'Seat not found.' };
@@ -711,6 +717,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 6. Set Seat Status (Available, Reserved, Maintenance)
   const setSeatStatus = async (seatId: string, status: RRSeat['status']) => {
+    const blocked = checkWriteAllowed('blockSeatChanges');
+    if (blocked) return { success: false, error: blocked };
     try {
       const targetSeat = seats.find((s) => s.id === seatId);
       if (!targetSeat) return { success: false, error: 'Seat not found.' };
@@ -732,12 +740,17 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 7. Add New Seat
   const addSeat = async (seatData: Omit<RRSeat, 'id'>) => {
+    const blocked = checkWriteAllowed('blockSeatChanges');
+    if (blocked) return { success: false, error: blocked };
+    if (!currentLibraryId) {
+      return { success: false, error: 'No active library found. Please register or select a library first.' };
+    }
+    const libId = currentLibraryId;
+    const newId = `seat_${libId}_${Date.now()}`;
     try {
-      const libId = currentLibraryId || 'lib_main';
       if (seats.some((s) => s.seatNumber.toLowerCase() === seatData.seatNumber.toLowerCase())) {
         return { success: false, error: `Seat "${seatData.seatNumber}" already exists.` };
       }
-      const newId = `seat_${libId}_${Date.now()}`;
       const newSeat: RRSeat = { ...seatData, id: newId, libraryId: libId };
       await setDoc(doc(firestore, 'rr_seats', newId), sanitizeForFirestore(newSeat));
       setSeats((prev) =>
@@ -751,15 +764,35 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       }
       return { success: true };
     } catch (err: any) {
-      console.error('Error adding seat:', err);
-      return { success: false, error: err?.message || 'Failed to add seat.' };
+      const msg = err?.message || 'Failed to add seat.';
+      if (err?.code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
+        console.error(
+          'Firestore Error:',
+          JSON.stringify({
+            error: msg,
+            operationType: OperationType.CREATE,
+            path: `rr_seats/${newId}`,
+            libraryId: libId,
+            userId: auth.currentUser?.uid,
+            email: auth.currentUser?.email,
+          })
+        );
+      } else {
+        console.error('Error adding seat:', err);
+      }
+      return { success: false, error: msg };
     }
   };
 
   // 7b. Delete Single Unoccupied Seat
   const deleteSeat = async (seatId: string) => {
+    const blocked = checkWriteAllowed('blockSeatChanges');
+    if (blocked) return { success: false, error: blocked };
+    if (!currentLibraryId) {
+      return { success: false, error: 'No active library found.' };
+    }
     try {
-      const libId = currentLibraryId || 'lib_main';
+      const libId = currentLibraryId;
       const targetSeat = seats.find((s) => s.id === seatId);
       if (!targetSeat) return { success: false, error: 'Seat not found.' };
       if (targetSeat.status === 'occupied' || targetSeat.currentStudentId) {
@@ -788,8 +821,11 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
   ) => {
     const blocked = checkWriteAllowed('blockSeatChanges');
     if (blocked) return { success: false, error: blocked };
+    if (!currentLibraryId) {
+      return { success: false, error: 'No active library found.' };
+    }
     try {
-      const libId = currentLibraryId || 'lib_main';
+      const libId = currentLibraryId;
       const cleanTarget = Math.floor(Number(targetCount));
       if (!Number.isFinite(cleanTarget) || cleanTarget < 1 || cleanTarget > 2000) {
         return { success: false, error: 'Seat count must be between 1 and 2,000.' };
@@ -853,7 +889,6 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         if (currentLibrary) {
           updateLibraryDetails(currentLibrary.id, {
             seatCapacityConfigured: true,
-            maxSeats: Math.max(currentLibrary.maxSeats || 0, cleanTarget),
           }).catch(() => {});
         }
         return { success: true, added: diff, removed: 0 };
@@ -901,8 +936,11 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 8. Save Plan
   const savePlan = async (plan: Omit<RRPlan, 'id'> & { id?: string }) => {
+    const blocked = checkWriteAllowed('blockSeatChanges');
+    if (blocked) return { success: false, error: blocked };
+    if (!currentLibraryId) return { success: false, error: 'No active library found.' };
     try {
-      const libId = currentLibraryId || 'lib_main';
+      const libId = currentLibraryId;
       const planId = plan.id || `plan_${libId}_${Date.now()}`;
       const fullPlan: RRPlan = { ...plan, id: planId, libraryId: libId };
       await setDoc(doc(firestore, 'rr_plans', planId), sanitizeForFirestore(fullPlan));
@@ -924,6 +962,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 9. Toggle Plan Status
   const togglePlanStatus = async (planId: string) => {
+    const blocked = checkWriteAllowed('blockSeatChanges');
+    if (blocked) return { success: false, error: blocked };
     try {
       const plan = plans.find((p) => p.id === planId);
       if (!plan) return { success: false, error: 'Plan not found.' };
@@ -1070,6 +1110,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 12. Attendance: Check Out
   const checkOutStudent = async (studentId: string) => {
+    const blocked = checkWriteAllowed('blockStudentAdmissions');
+    if (blocked) return { success: false, error: blocked };
     try {
       const today = new Date().toISOString().split('T')[0];
       const existing = attendance.find((a) => a.studentId === studentId && a.date === today && !a.checkOutTime);
@@ -1096,8 +1138,11 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 13. Manual Attendance Record
   const markAttendance = async (record: Omit<RRAttendance, 'id'>) => {
+    const blocked = checkWriteAllowed('blockStudentAdmissions');
+    if (blocked) return { success: false, error: blocked };
+    if (!currentLibraryId) return { success: false, error: 'No active library found.' };
     try {
-      const libId = currentLibraryId || 'lib_main';
+      const libId = currentLibraryId;
       const attId = `att_rr_${Date.now()}`;
       const fullRecord: RRAttendance = { ...record, id: attId, libraryId: libId };
       await setDoc(doc(firestore, 'rr_attendance', attId), sanitizeForFirestore(fullRecord));

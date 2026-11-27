@@ -31,34 +31,60 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    function belongsToLibrary(libId) {
-      return isSignedIn() &&
-        hasValidId(libId) &&
-        hasUserDoc() &&
-        getUserData().libraryId == libId &&
-        getUserData().status != 'inactive';
-    }
-
-    function isLibraryOwner(libId) {
-      return belongsToLibrary(libId) && getUserData().role == 'OWNER';
-    }
-
-    function isLibraryStaff(libId) {
-      return belongsToLibrary(libId) &&
-        getUserData().role in ['OWNER', 'LIBRARIAN', 'ASSISTANT'];
-    }
-
-    function isLibraryManager(libId) {
-      return belongsToLibrary(libId) &&
-        getUserData().role in ['OWNER', 'LIBRARIAN'];
-    }
-
     function libraryExists(libId) {
       return exists(/databases/$(database)/documents/libraries/$(libId));
     }
 
     function getLibraryData(libId) {
       return get(/databases/$(database)/documents/libraries/$(libId)).data;
+    }
+
+    function isLibraryDocOwner(libId) {
+      return isSignedIn() &&
+        hasValidId(libId) &&
+        libraryExists(libId) && (
+          getLibraryData(libId).ownerUid == request.auth.uid ||
+          (
+            request.auth.token.email_verified == true &&
+            getLibraryData(libId).ownerEmail == request.auth.token.email
+          )
+        );
+    }
+
+    function belongsToLibrary(libId) {
+      return isSignedIn() &&
+        hasValidId(libId) && (
+          (
+            hasUserDoc() &&
+            getUserData().libraryId == libId &&
+            getUserData().status != 'inactive'
+          ) ||
+          isLibraryDocOwner(libId)
+        );
+    }
+
+    function isLibraryOwner(libId) {
+      return isLibraryDocOwner(libId) || (
+        belongsToLibrary(libId) &&
+        hasUserDoc() &&
+        getUserData().role == 'OWNER'
+      );
+    }
+
+    function isLibraryStaff(libId) {
+      return isLibraryDocOwner(libId) || (
+        belongsToLibrary(libId) &&
+        hasUserDoc() &&
+        getUserData().role in ['OWNER', 'LIBRARIAN', 'ASSISTANT']
+      );
+    }
+
+    function isLibraryManager(libId) {
+      return isLibraryDocOwner(libId) || (
+        belongsToLibrary(libId) &&
+        hasUserDoc() &&
+        getUserData().role in ['OWNER', 'LIBRARIAN']
+      );
     }
 
     function isLibraryAccountActive(libId) {
@@ -117,7 +143,7 @@ service cloud.firestore {
         isLibraryOwner(libraryId) &&
         request.resource.data.id == resource.data.id &&
         request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'phone', 'address', 'city', 'state', 'updatedAt', 'lastActivityAt'])
+          .hasOnly(['name', 'phone', 'address', 'city', 'state', 'seatCapacityConfigured', 'updatedAt', 'lastActivityAt'])
       );
 
       allow delete: if isSuperAdmin();
@@ -161,8 +187,7 @@ service cloud.firestore {
           !('libraryId' in request.resource.data) ||
           request.resource.data.libraryId == null ||
           (
-            libraryExists(request.resource.data.libraryId) &&
-            getLibraryData(request.resource.data.libraryId).ownerUid == request.auth.uid &&
+            isLibraryDocOwner(request.resource.data.libraryId) &&
             request.resource.data.role == 'OWNER'
           )
         )
@@ -187,10 +212,10 @@ service cloud.firestore {
         (
           !('libraryId' in resource.data) ||
           resource.data.libraryId == null ||
+          resource.data.libraryId == '' ||
           request.resource.data.libraryId == resource.data.libraryId ||
           (
-            libraryExists(request.resource.data.libraryId) &&
-            getLibraryData(request.resource.data.libraryId).ownerUid == request.auth.uid &&
+            isLibraryDocOwner(request.resource.data.libraryId) &&
             request.resource.data.role == 'OWNER'
           )
         )
@@ -236,7 +261,10 @@ service cloud.firestore {
         canTenantWrite(resource.data.libraryId) &&
         request.resource.data.libraryId == resource.data.libraryId
       );
-      allow delete: if isSuperAdmin() || isLibraryManager(resource.data.libraryId);
+      allow delete: if isSuperAdmin() || (
+        isLibraryManager(resource.data.libraryId) &&
+        isLibraryAccountActive(resource.data.libraryId)
+      );
     }
 
     // ---- 9. Borrower Members ----
@@ -249,7 +277,10 @@ service cloud.firestore {
         canTenantWrite(resource.data.libraryId) &&
         request.resource.data.libraryId == resource.data.libraryId
       );
-      allow delete: if isSuperAdmin() || isLibraryManager(resource.data.libraryId);
+      allow delete: if isSuperAdmin() || (
+        isLibraryManager(resource.data.libraryId) &&
+        isLibraryAccountActive(resource.data.libraryId)
+      );
     }
 
     // ---- 10. Circulation Loans ----
@@ -292,7 +323,10 @@ service cloud.firestore {
         canTenantWrite(resource.data.libraryId) &&
         request.resource.data.libraryId == resource.data.libraryId
       );
-      allow delete: if isSuperAdmin() || isLibraryManager(resource.data.libraryId);
+      allow delete: if isSuperAdmin() || (
+        isLibraryManager(resource.data.libraryId) &&
+        isLibraryAccountActive(resource.data.libraryId)
+      );
     }
 
     // ---- 13. Activity Audit Logs ----
@@ -314,7 +348,10 @@ service cloud.firestore {
         canTenantWrite(resource.data.libraryId) &&
         request.resource.data.libraryId == resource.data.libraryId
       );
-      allow delete: if isSuperAdmin() || isLibraryManager(resource.data.libraryId);
+      allow delete: if isSuperAdmin() || (
+        isLibraryManager(resource.data.libraryId) &&
+        isLibraryAccountActive(resource.data.libraryId)
+      );
     }
 
     // ---- 15. Reading Room Seats ----
@@ -323,8 +360,13 @@ service cloud.firestore {
         isSignedIn() && belongsToLibrary(resource.data.libraryId)
       );
       allow create: if isSuperAdmin() || (
-        belongsToLibrary(request.resource.data.libraryId) &&
-        libraryExists(request.resource.data.libraryId)
+        canTenantWrite(request.resource.data.libraryId) &&
+        request.resource.data.seatNumber is string &&
+        request.resource.data.seatNumber.size() > 0
+      ) || (
+        isLibraryOwner(request.resource.data.libraryId) &&
+        libraryExists(request.resource.data.libraryId) &&
+        getLibraryData(request.resource.data.libraryId).status == 'pending'
       );
       allow update: if isSuperAdmin() || (
         canTenantWrite(resource.data.libraryId) &&
@@ -342,14 +384,20 @@ service cloud.firestore {
         isSignedIn() && belongsToLibrary(resource.data.libraryId)
       );
       allow create: if isSuperAdmin() || (
-        belongsToLibrary(request.resource.data.libraryId) &&
-        libraryExists(request.resource.data.libraryId)
+        canTenantWrite(request.resource.data.libraryId)
+      ) || (
+        isLibraryOwner(request.resource.data.libraryId) &&
+        libraryExists(request.resource.data.libraryId) &&
+        getLibraryData(request.resource.data.libraryId).status == 'pending'
       );
       allow update: if isSuperAdmin() || (
         canTenantWrite(resource.data.libraryId) &&
         request.resource.data.libraryId == resource.data.libraryId
       );
-      allow delete: if isSuperAdmin() || isLibraryOwner(resource.data.libraryId);
+      allow delete: if isSuperAdmin() || (
+        isLibraryOwner(resource.data.libraryId) &&
+        isLibraryAccountActive(resource.data.libraryId)
+      );
     }
 
     // ---- 17. Reading Room Fee Payments ----
