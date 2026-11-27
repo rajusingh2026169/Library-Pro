@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Modal } from '../common/Modal';
 import { useApp } from '../../context/AppContext';
+import { useReadingRoom } from '../../context/ReadingRoomContext';
+import { useTenant } from '../../context/TenantContext';
 import { CirculationService } from '../../services/circulationService';
-import { Book, Member } from '../../types';
-import { AlertCircle, CheckCircle2, Calendar, BookOpen, User, Info, QrCode } from 'lucide-react';
+import { Member } from '../../types';
+import { RRStudent } from '../../types/readingRoom';
+import { AlertCircle, CheckCircle2, Calendar, BookOpen, User, QrCode } from 'lucide-react';
 import { QRScannerModal, ScannedResult } from '../common/QRScannerModal';
 
 interface IssueBookModalProps {
@@ -13,13 +16,17 @@ interface IssueBookModalProps {
   preselectedMemberId?: string;
 }
 
+const normalizePhone = (phone?: string) => (phone || '').replace(/\D/g, '').slice(-10);
+
 export const IssueBookModal: React.FC<IssueBookModalProps> = ({
   isOpen,
   onClose,
   preselectedBookId,
   preselectedMemberId,
 }) => {
-  const { books, members, loans, settings, issueBook, language } = useApp();
+  const { books, members, loans, settings, issueBook, addMember, language } = useApp();
+  const { students: rrStudents } = useReadingRoom();
+  const { currentLibraryId } = useTenant();
   const isHindi = language === 'hi';
 
   const [selectedBookId, setSelectedBookId] = useState('');
@@ -28,6 +35,55 @@ export const IssueBookModal: React.FC<IssueBookModalProps> = ({
   const [notes, setNotes] = useState('');
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [scanTarget, setScanTarget] = useState<'book' | 'member'>('book');
+
+  const findMatchingMember = (stu: RRStudent): Member | undefined => {
+    const stuCode = (stu.studentId || '').trim().toLowerCase();
+    const stuEmail = (stu.email || '').trim().toLowerCase();
+    const stuPhone = normalizePhone(stu.mobile);
+    const stuName = (stu.name || '').trim().toLowerCase();
+
+    return members.find((m) => {
+      if (stuCode && m.memberCode.trim().toLowerCase() === stuCode) return true;
+      if (stuEmail && m.email && m.email.trim().toLowerCase() === stuEmail) return true;
+      const mPhone = normalizePhone(m.phone);
+      if (stuPhone.length >= 7 && mPhone.length >= 7 && stuPhone === mPhone) return true;
+      if (stuName && m.fullName.trim().toLowerCase() === stuName) return true;
+      return false;
+    });
+  };
+
+  // Reading room students who do not yet have a corresponding Library Member record
+  const extraRRStudents = useMemo(
+    () => rrStudents.filter((stu) => stu.status !== 'inactive' && !findMatchingMember(stu)),
+    [rrStudents, members]
+  );
+
+  const mapRRStudentToPreviewMember = (stu: RRStudent): Member => {
+    const today = new Date().toISOString().split('T')[0];
+    const isExpired = stu.status === 'expired' || (stu.expiryDate ? stu.expiryDate < today : false);
+    return {
+      id: `rr:${stu.id}`,
+      libraryId: stu.libraryId || currentLibraryId || settings.libraryId,
+      memberCode: stu.studentId,
+      fullName: stu.name,
+      email: stu.email?.trim() || `${stu.studentId.toLowerCase()}@library.local`,
+      phone: stu.mobile || '',
+      memberType: 'student',
+      department: stu.allottedSeatNumber
+        ? `Reading Room • Seat ${stu.allottedSeatNumber}`
+        : 'Reading Room',
+      status: isExpired ? 'expired' : 'active',
+      joinDate: stu.joiningDate || today,
+      expiryDate: stu.expiryDate || today,
+      maxLoansAllowed: settings.maxBooksStudent || 3,
+      currentLoansCount: 0,
+      outstandingFines: 0,
+      photoUrl: stu.photoUrl || '',
+      notes: stu.notes || `Linked from Reading Room (${stu.studentId})`,
+      createdAt: stu.createdAt,
+      updatedAt: stu.updatedAt,
+    };
+  };
 
   const handleScan = (result: ScannedResult) => {
     const raw = (result.id || result.raw || '').trim().toLowerCase();
@@ -44,14 +100,29 @@ export const IssueBookModal: React.FC<IssueBookModalProps> = ({
         setIsScannerOpen(false);
       }
     } else {
-      const found = members.find(
+      const foundMember = members.find(
         (m) =>
           m.id.toLowerCase() === raw ||
           m.memberCode.toLowerCase() === raw ||
           m.fullName.toLowerCase().includes(raw)
       );
-      if (found) {
-        setSelectedMemberId(found.id);
+      if (foundMember) {
+        setSelectedMemberId(foundMember.id);
+        setIsScannerOpen(false);
+        return;
+      }
+
+      const foundRR = rrStudents.find(
+        (s) =>
+          s.status !== 'inactive' &&
+          (s.id.toLowerCase() === raw ||
+            s.studentId.toLowerCase() === raw ||
+            s.mobile.toLowerCase() === raw ||
+            s.name.toLowerCase().includes(raw))
+      );
+      if (foundRR) {
+        const matched = findMatchingMember(foundRR);
+        setSelectedMemberId(matched ? matched.id : `rr:${foundRR.id}`);
         setIsScannerOpen(false);
       }
     }
@@ -60,16 +131,39 @@ export const IssueBookModal: React.FC<IssueBookModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setSelectedBookId(preselectedBookId || '');
-      setSelectedMemberId(preselectedMemberId || '');
+      if (preselectedMemberId) {
+        const directMember = members.find((m) => m.id === preselectedMemberId);
+        if (directMember) {
+          setSelectedMemberId(directMember.id);
+        } else {
+          const rrStu = rrStudents.find((s) => s.id === preselectedMemberId);
+          if (rrStu) {
+            const matched = findMatchingMember(rrStu);
+            setSelectedMemberId(matched ? matched.id : `rr:${rrStu.id}`);
+          } else {
+            setSelectedMemberId(preselectedMemberId);
+          }
+        }
+      } else {
+        setSelectedMemberId('');
+      }
       setNotes('');
       // Compute default due date
       const due = CirculationService.calculateDueDate('student', settings);
       setCustomDueDate(due.toISOString().split('T')[0]);
     }
-  }, [isOpen, preselectedBookId, preselectedMemberId, settings]);
+  }, [isOpen, preselectedBookId, preselectedMemberId, settings, members, rrStudents]);
 
   const selectedBook = useMemo(() => books.find((b) => b.id === selectedBookId), [books, selectedBookId]);
-  const selectedMember = useMemo(() => members.find((m) => m.id === selectedMemberId), [members, selectedMemberId]);
+  const selectedMember = useMemo(() => {
+    if (!selectedMemberId) return undefined;
+    if (selectedMemberId.startsWith('rr:')) {
+      const rrId = selectedMemberId.slice(3);
+      const stu = rrStudents.find((s) => s.id === rrId);
+      return stu ? mapRRStudentToPreviewMember(stu) : undefined;
+    }
+    return members.find((m) => m.id === selectedMemberId);
+  }, [members, rrStudents, selectedMemberId, currentLibraryId, settings]);
 
   // When member changes, update due date based on their member type (e.g. faculty vs student)
   useEffect(() => {
@@ -82,9 +176,11 @@ export const IssueBookModal: React.FC<IssueBookModalProps> = ({
   // Check eligibility in real time
   const eligibility = useMemo(() => {
     if (!selectedBook || !selectedMember) return null;
-    const activeMemberLoans = loans.filter(
-      (l) => l.memberId === selectedMember.id && (l.status === 'active' || l.status === 'overdue')
-    );
+    const activeMemberLoans = selectedMember.id.startsWith('rr:')
+      ? []
+      : loans.filter(
+          (l) => l.memberId === selectedMember.id && (l.status === 'active' || l.status === 'overdue')
+        );
     return CirculationService.validateIssueEligibility(selectedBook, selectedMember, settings, activeMemberLoans);
   }, [selectedBook, selectedMember, loans, settings]);
 
@@ -92,12 +188,59 @@ export const IssueBookModal: React.FC<IssueBookModalProps> = ({
     e.preventDefault();
     if (!selectedBookId || !selectedMemberId || !eligibility?.allowed) return;
 
-    const res = issueBook(
-      selectedBookId,
-      selectedMemberId,
-      customDueDate ? new Date(customDueDate).toISOString() : undefined,
-      notes.trim()
-    );
+    const dueDateIso = customDueDate ? new Date(customDueDate).toISOString() : undefined;
+
+    if (selectedMemberId.startsWith('rr:')) {
+      const rrId = selectedMemberId.slice(3);
+      const stu = rrStudents.find((s) => s.id === rrId);
+      if (!stu) return;
+
+      const existing = findMatchingMember(stu);
+      if (existing) {
+        const res = issueBook(selectedBookId, existing.id, dueDateIso, notes.trim(), existing);
+        if (res.success) onClose();
+        return;
+      }
+
+      const today = new Date().toISOString().split('T')[0];
+      const twoYearsOut = new Date();
+      twoYearsOut.setFullYear(twoYearsOut.getFullYear() + 2);
+      const fallbackExpiry = twoYearsOut.toISOString().split('T')[0];
+
+      const codeTaken = members.some(
+        (m) => m.memberCode.trim().toLowerCase() === stu.studentId.trim().toLowerCase()
+      );
+      const memberCode = codeTaken
+        ? `${stu.studentId}-${Date.now().toString().slice(-3)}`
+        : stu.studentId;
+
+      const addRes = addMember({
+        memberCode,
+        fullName: stu.name,
+        email: stu.email?.trim() || `${stu.studentId.toLowerCase()}@library.local`,
+        phone: stu.mobile || '',
+        memberType: 'student',
+        department: stu.allottedSeatNumber
+          ? `Reading Room • Seat ${stu.allottedSeatNumber}`
+          : 'Reading Room',
+        status: selectedMember?.status === 'expired' ? 'expired' : 'active',
+        joinDate: stu.joiningDate || today,
+        expiryDate: stu.expiryDate || fallbackExpiry,
+        maxLoansAllowed: settings.maxBooksStudent || 3,
+        photoUrl: stu.photoUrl || '',
+        notes: stu.notes || `Auto-linked from Reading Room (${stu.studentId})`,
+      });
+
+      if (!addRes.success || !addRes.member) return;
+
+      const res = issueBook(selectedBookId, addRes.member.id, dueDateIso, notes.trim(), addRes.member);
+      if (res.success) {
+        onClose();
+      }
+      return;
+    }
+
+    const res = issueBook(selectedBookId, selectedMemberId, dueDateIso, notes.trim());
 
     if (res.success) {
       onClose();
@@ -198,10 +341,15 @@ export const IssueBookModal: React.FC<IssueBookModalProps> = ({
             onChange={(e) => setSelectedMemberId(e.target.value)}
             className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-hidden bg-white"
           >
-            <option value="">{isHindi ? '-- छात्र या सदस्य चुनें --' : '-- Choose a registered member --'}</option>
+            <option value="">{isHindi ? '-- छात्र या सदस्य चुनें --' : '-- Choose a registered member / student --'}</option>
             {members.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.fullName} ({m.memberCode}) — [{m.memberType.toUpperCase()}] — {m.status.toUpperCase()}
+              </option>
+            ))}
+            {extraRRStudents.map((stu) => (
+              <option key={`rr:${stu.id}`} value={`rr:${stu.id}`}>
+                {stu.name} ({stu.studentId}) — [READING ROOM{stu.allottedSeatNumber ? ` • Seat ${stu.allottedSeatNumber}` : ''}] — {stu.status.toUpperCase()}
               </option>
             ))}
           </select>

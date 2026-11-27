@@ -22,13 +22,16 @@ import {
 } from 'lucide-react';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import { useApp } from '../../context/AppContext';
-import { RRSeat } from '../../types/readingRoom';
+import { Member } from '../../types';
+import { RRSeat, RRStudent } from '../../types/readingRoom';
 
 interface SeatLayoutViewProps {
   onOpenAdmissionWithSeat: (seatId: string) => void;
   onOpenStudentIdCard: (student: any) => void;
   onOpenCollectFee: (student: any) => void;
 }
+
+const normalizePhone = (phone?: string) => (phone || '').replace(/\D/g, '').slice(-10);
 
 export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
   onOpenAdmissionWithSeat,
@@ -38,6 +41,9 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
   const {
     seats,
     students,
+    plans,
+    registerStudent,
+    updateStudent,
     allotSeat,
     vacateSeat,
     setSeatStatus,
@@ -45,7 +51,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
     deleteSeat,
     adjustSeatCount,
   } = useReadingRoom();
-  const { settings, addToast, language } = useApp();
+  const { members, settings, addToast, language } = useApp();
   const isHindi = language === 'hi';
 
   const [selectedSeat, setSelectedSeat] = useState<RRSeat | null>(null);
@@ -62,10 +68,46 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
   const [newFloor, setNewFloor] = useState('Ground Floor');
   const [newSection, setNewSection] = useState('AC Main Hall');
   const [isAllotting, setIsAllotting] = useState(false);
+  const [isConfirmingAllot, setIsConfirmingAllot] = useState(false);
   const [allotStudentId, setAllotStudentId] = useState('');
 
-  // Unallotted active students
-  const unallottedStudents = students.filter((s) => !s.allottedSeatId && s.status === 'active');
+  const findMatchingRRStudent = (member: Member): RRStudent | undefined => {
+    const mCode = (member.memberCode || '').trim().toLowerCase();
+    const mEmail = (member.email || '').trim().toLowerCase();
+    const mPhone = normalizePhone(member.phone);
+    const mName = (member.fullName || '').trim().toLowerCase();
+
+    return students.find((s) => {
+      if (mCode && (s.studentId || '').trim().toLowerCase() === mCode) return true;
+      if (mEmail && s.email && s.email.trim().toLowerCase() === mEmail) return true;
+      const sPhone = normalizePhone(s.mobile);
+      if (mPhone.length >= 7 && sPhone.length >= 7 && mPhone === sPhone) return true;
+      if (mName && (s.name || '').trim().toLowerCase() === mName) return true;
+      return false;
+    });
+  };
+
+  // Unallotted active reading room students
+  const unallottedStudents = useMemo(
+    () => students.filter((s) => !s.allottedSeatId && s.status === 'active'),
+    [students]
+  );
+
+  // Active Library Members not currently allotted a seat or already listed as an active unallotted RR student
+  const eligibleLibraryMembers = useMemo(
+    () =>
+      members.filter((m) => {
+        if (m.status !== 'active') return false;
+        const matched = findMatchingRRStudent(m);
+        if (matched && (matched.status === 'active' || Boolean(matched.allottedSeatId))) {
+          return false;
+        }
+        return true;
+      }),
+    [members, students]
+  );
+
+  const totalAssignableCount = unallottedStudents.length + eligibleLibraryMembers.length;
 
   // Unique floors available
   const availableFloors = useMemo(() => {
@@ -114,15 +156,76 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
   };
 
   const handleConfirmAllot = async () => {
-    if (!selectedSeat || !allotStudentId) return;
-    const res = await allotSeat(selectedSeat.id, allotStudentId);
-    if (res.success) {
-      addToast({ type: 'success', title: 'Seat Allotted', message: `Allotted Seat ${selectedSeat.seatNumber}.` });
-      setIsAllotting(false);
-      setSelectedSeat(null);
-      setAllotStudentId('');
-    } else {
-      addToast({ type: 'error', title: 'Failed to Allot', message: res.error });
+    if (!selectedSeat || !allotStudentId || isConfirmingAllot) return;
+    setIsConfirmingAllot(true);
+
+    try {
+      if (allotStudentId.startsWith('mem:')) {
+        const memberId = allotStudentId.slice(4);
+        const member = members.find((m) => m.id === memberId);
+        if (!member) {
+          addToast({ type: 'error', title: 'Member Not Found', message: 'Selected member could not be found.' });
+          return;
+        }
+
+        const existingRR = findMatchingRRStudent(member);
+        if (existingRR && !existingRR.allottedSeatId) {
+          if (existingRR.status !== 'active') {
+            await updateStudent(existingRR.id, { status: 'active' });
+          }
+          const res = await allotSeat(selectedSeat.id, existingRR.id);
+          if (res.success) {
+            addToast({ type: 'success', title: 'Seat Allotted', message: `Allotted Seat ${selectedSeat.seatNumber} to ${member.fullName}.` });
+            setIsAllotting(false);
+            setSelectedSeat(null);
+            setAllotStudentId('');
+          } else {
+            addToast({ type: 'error', title: 'Failed to Allot', message: res.error });
+          }
+          return;
+        }
+
+        const defaultPlan =
+          plans.find((p) => p.isActive && p.planType === 'monthly') ||
+          plans.find((p) => p.isActive) ||
+          plans[0];
+
+        const today = new Date().toISOString().split('T')[0];
+        const res = await registerStudent({
+          name: member.fullName,
+          mobile: member.phone?.trim() || '0000000000',
+          email: member.email?.trim() || '',
+          address: member.department?.trim() || 'Library Member',
+          shift: 'full_day',
+          joiningDate: member.joinDate || today,
+          planId: defaultPlan?.id || 'plan_monthly',
+          allottedSeatId: selectedSeat.id,
+          photoUrl: member.photoUrl || '',
+          notes: member.notes || `Linked from Library Member (${member.memberCode})`,
+        });
+
+        if (res.success) {
+          addToast({ type: 'success', title: 'Seat Allotted', message: `Allotted Seat ${selectedSeat.seatNumber} to ${member.fullName}.` });
+          setIsAllotting(false);
+          setSelectedSeat(null);
+          setAllotStudentId('');
+        } else {
+          addToast({ type: 'error', title: 'Failed to Allot', message: res.error });
+        }
+        return;
+      }
+
+      const res = await allotSeat(selectedSeat.id, allotStudentId);
+      if (res.success) {
+        addToast({ type: 'success', title: 'Seat Allotted', message: `Allotted Seat ${selectedSeat.seatNumber}.` });
+        setIsAllotting(false);
+        setSelectedSeat(null);
+        setAllotStudentId('');
+      } else {
+        addToast({ type: 'error', title: 'Failed to Allot', message: res.error });
+      }
+    } finally {
+      setIsConfirmingAllot(false);
     }
   };
 
@@ -365,6 +468,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                 onClick={() => {
                   setSelectedSeat(seat);
                   setIsAllotting(false);
+                  setAllotStudentId('');
                 }}
                 className={`relative flex flex-col items-center justify-between p-3 rounded-xl border-2 transition-all duration-150 cursor-pointer text-left hover:scale-102 hover:shadow-md ${
                   isOccupied
@@ -474,11 +578,17 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
               {selectedSeat.status === 'occupied' && occupant ? (
                 <div className="space-y-4">
                   <div className="flex items-center gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                    <img
-                      src={occupant.photoUrl}
-                      alt={occupant.name}
-                      className="w-14 h-14 rounded-full object-cover border-2 border-rose-500 shadow-xs"
-                    />
+                    {occupant.photoUrl ? (
+                      <img
+                        src={occupant.photoUrl}
+                        alt={occupant.name}
+                        className="w-14 h-14 rounded-full object-cover border-2 border-rose-500 shadow-xs shrink-0"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-full bg-rose-100 text-rose-700 border-2 border-rose-300 flex items-center justify-center font-black text-lg shadow-xs shrink-0">
+                        {occupant.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <span className="text-[10px] font-bold uppercase text-slate-400">Current Occupant</span>
                       <h4 className="font-extrabold text-sm text-slate-900 truncate">{occupant.name}</h4>
@@ -573,13 +683,15 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                         Admit New Student on Desk {selectedSeat.seatNumber}
                       </button>
 
-                      {unallottedStudents.length > 0 && (
+                      {totalAssignableCount > 0 && (
                         <button
                           onClick={() => setIsAllotting(true)}
                           className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 transition cursor-pointer"
                         >
                           <Armchair className="w-4 h-4" />
-                          Assign Existing Student ({unallottedStudents.length} waiting)
+                          {isHindi
+                            ? `मौजूदा छात्र चुनें (${totalAssignableCount} उपलब्ध)`
+                            : `Assign Existing Student (${totalAssignableCount} waiting)`}
                         </button>
                       )}
 
@@ -605,33 +717,41 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                   ) : (
                     <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                       <label className="block text-xs font-bold text-slate-700">
-                        Select Registered Student:
+                        {isHindi ? 'पंजीकृत छात्र / सदस्य चुनें:' : 'Select Registered Student / Member:'}
                       </label>
                       <select
                         value={allotStudentId}
                         onChange={(e) => setAllotStudentId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       >
-                        <option value="">-- Choose Student --</option>
+                        <option value="">{isHindi ? '-- छात्र चुनें --' : '-- Choose Student --'}</option>
                         {unallottedStudents.map((stu) => (
                           <option key={stu.id} value={stu.id}>
                             {stu.name} ({stu.studentId}) — Plan: {stu.planName}
+                          </option>
+                        ))}
+                        {eligibleLibraryMembers.map((m) => (
+                          <option key={`mem:${m.id}`} value={`mem:${m.id}`}>
+                            {m.fullName} ({m.memberCode}) — {isHindi ? 'लाइब्रेरी सदस्य' : 'Library Member'}
                           </option>
                         ))}
                       </select>
 
                       <div className="flex items-center gap-2">
                         <button
+                          type="button"
                           onClick={() => setIsAllotting(false)}
                           className="flex-1 py-2 border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl cursor-pointer"
                         >
                           Cancel
                         </button>
                         <button
+                          type="button"
                           onClick={handleConfirmAllot}
-                          disabled={!allotStudentId}
-                          className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer"
+                          disabled={!allotStudentId || isConfirmingAllot}
+                          className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer inline-flex items-center justify-center gap-1.5"
                         >
+                          {isConfirmingAllot && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                           Confirm Allotment
                         </button>
                       </div>

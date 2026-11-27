@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, useMemo, useCallback } from 'react';
 import {
   collection,
   doc,
@@ -90,6 +90,8 @@ interface TenantContextType {
   currentSubscription: LibrarySubscription | null;
   currentLibraryId: string;
   loading: boolean;
+  tenantError: string | null;
+  retryTenantResolution: () => void;
   isSuperAdmin: boolean;
   isSuspended: boolean;
   isViewingAsTenant: boolean;
@@ -312,18 +314,32 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [platformLogs, setPlatformLogs] = useState<ActivityLog[]>([]);
   const [platformConfig, setPlatformConfig] = useState<PlatformSaaSConfig>(DEFAULT_PLATFORM_CONFIG);
   const [userAssignedLibraryId, setUserAssignedLibraryId] = useState<string | null>(null);
-  const [userDocResolved, setUserDocResolved] = useState(false);
+  const [userAccountStatus, setUserAccountStatus] = useState<string | null>(null);
+  const [resolvedUserUid, setResolvedUserUid] = useState<string | null>(null);
+  const [tenantError, setTenantError] = useState<string | null>(null);
+  const [resolutionNonce, setResolutionNonce] = useState<number>(0);
+  const autoProvisionedUidsRef = useRef<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [activeLibraryId, setActiveLibraryId] = useState<string>(() => {
     return localStorage.getItem('librarypro_active_library_id') || '';
   });
   const [isViewingAsTenant, setIsViewingAsTenant] = useState<boolean>(false);
 
+  const retryTenantResolution = useCallback(() => {
+    if (user?.uid) {
+      autoProvisionedUidsRef.current.delete(user.uid);
+    }
+    setTenantError(null);
+    setResolutionNonce((n) => n + 1);
+  }, [user?.uid]);
+
   const isSuperAdmin = useMemo(() => {
     if (!user || !user.email) return false;
     const email = user.email.toLowerCase().trim();
     return BOOTSTRAPPED_SUPER_ADMIN_EMAILS.some((adminEmail) => adminEmail.toLowerCase() === email);
   }, [user]);
+
+  const isUserDocReady = !user || isSuperAdmin || resolvedUserUid === user.uid;
 
   // 1. Public/Authenticated Plan Catalog + Platform Config listeners
   useEffect(() => {
@@ -402,24 +418,37 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   useEffect(() => {
     if (!user || isSuperAdmin) {
       setUserAssignedLibraryId(null);
-      setUserDocResolved(true);
+      setUserAccountStatus(null);
+      setResolvedUserUid(null);
+      setTenantError(null);
       return;
     }
-    setUserDocResolved(false);
+
+    setUserAssignedLibraryId(null);
+    setUserAccountStatus(null);
+    setTenantError(null);
+
+    const targetUid = user.uid;
     const unsubUser = onSnapshot(
-      doc(firestore, 'users', user.uid),
+      doc(firestore, 'users', targetUid),
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as any;
           if (data?.libraryId && data.libraryId !== 'platform_hq') {
             setUserAssignedLibraryId(data.libraryId);
+          } else {
+            setUserAssignedLibraryId(null);
           }
+          setUserAccountStatus(data?.status || null);
+        } else {
+          setUserAssignedLibraryId(null);
+          setUserAccountStatus(null);
         }
-        setUserDocResolved(true);
+        setResolvedUserUid(targetUid);
       },
       (err) => {
         console.warn('User tenant resolution info:', err?.code || err?.message);
-        setUserDocResolved(true);
+        setResolvedUserUid(targetUid);
       }
     );
     return () => unsubUser();
@@ -432,16 +461,18 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       setSubscriptions([]);
       setSubscriptionPayments([]);
       setPlatformLogs([]);
+      setTenantError(null);
       setLoading(false);
       return;
     }
 
-    if (!isSuperAdmin && !userDocResolved) {
+    if (!isSuperAdmin && !isUserDocReady) {
       setLoading(true);
       return;
     }
 
     setLoading(true);
+    setTenantError(null);
 
     if (isSuperAdmin) {
       const unsubLibs = onSnapshot(
@@ -511,33 +542,148 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         unsubLogs();
       };
     } else {
-      // Tenant User (Owner / Staff): ONLY read their own library, subscription, and subscription payments!
-      const normalizedEmail = (user.email || '').toLowerCase().trim();
-      const libQuery = userAssignedLibraryId
-        ? query(collection(firestore, 'libraries'), where('id', '==', userAssignedLibraryId))
-        : query(collection(firestore, 'libraries'), where('ownerEmail', '==', normalizedEmail));
+      // Tenant User (Owner / Staff): Resolve via direct doc, ownerUid, or ownerEmail, and auto-provision if none exists
+      let cancelled = false;
+      let unsubLibDoc: (() => void) | null = null;
 
-      const unsubLibs = onSnapshot(
-        libQuery,
-        (snapshot) => {
-          const loaded: LibraryTenant[] = snapshot.docs.map((d) => ({
-            ...(d.data() as LibraryTenant),
-            id: d.id,
-          }));
-          setLibraries(loaded);
-          setLoading(false);
-        },
-        (error) => {
-          console.warn('Tenant library listener warning:', error?.code || error?.message);
-          setLoading(false);
+      const subscribeToSingleLibraryDoc = (libId: string) => {
+        if (cancelled) return;
+        unsubLibDoc = onSnapshot(
+          doc(firestore, 'libraries', libId),
+          (docSnap) => {
+            if (cancelled) return;
+            if (docSnap.exists()) {
+              setLibraries([{ ...(docSnap.data() as LibraryTenant), id: docSnap.id }]);
+            } else {
+              setLibraries([]);
+            }
+            setLoading(false);
+          },
+          (error) => {
+            if (cancelled) return;
+            console.warn('Tenant library doc listener warning:', error?.code || error?.message);
+            setLoading(false);
+          }
+        );
+      };
+
+      const resolveTenantLibrary = async () => {
+        try {
+          if (userAccountStatus === 'inactive') {
+            if (!cancelled) {
+              setLibraries([]);
+              setTenantError('This user account is marked inactive. Please contact your library owner.');
+              setLoading(false);
+            }
+            return;
+          }
+
+          // 1. Direct lookup using /users/{uid}.libraryId (works for both owners and staff via rules)
+          if (userAssignedLibraryId) {
+            try {
+              const directSnap = await getDoc(doc(firestore, 'libraries', userAssignedLibraryId));
+              if (!cancelled && directSnap.exists()) {
+                subscribeToSingleLibraryDoc(directSnap.id);
+                return;
+              }
+            } catch (err) {
+              console.warn('Direct assigned library lookup warning:', err);
+            }
+          }
+
+          // 2. Fallback lookup by ownerUid
+          try {
+            const byUidSnap = await getDocs(
+              query(collection(firestore, 'libraries'), where('ownerUid', '==', user.uid))
+            );
+            if (!cancelled && !byUidSnap.empty) {
+              subscribeToSingleLibraryDoc(byUidSnap.docs[0].id);
+              return;
+            }
+          } catch (err) {
+            console.warn('Owner UID library lookup warning:', err);
+          }
+
+          // 3. Fallback lookup by ownerEmail
+          const normalizedEmail = (user.email || '').toLowerCase().trim();
+          if (normalizedEmail) {
+            try {
+              const byEmailSnap = await getDocs(
+                query(collection(firestore, 'libraries'), where('ownerEmail', '==', normalizedEmail))
+              );
+              if (!cancelled && !byEmailSnap.empty) {
+                subscribeToSingleLibraryDoc(byEmailSnap.docs[0].id);
+                return;
+              }
+            } catch (err) {
+              console.warn('Owner email library lookup warning:', err);
+            }
+          }
+
+          // 4. No library exists yet for this signed-in account — auto-provision cleanly so dashboard opens directly
+          if (!cancelled && normalizedEmail && !autoProvisionedUidsRef.current.has(user.uid)) {
+            autoProvisionedUidsRef.current.add(user.uid);
+            const rawDisplay = user.displayName?.trim() || '';
+            const emailPrefix = (normalizedEmail.split('@')[0] || 'Library')
+              .replace(/[^a-zA-Z0-9 ]/g, ' ')
+              .trim();
+            const ownerName = rawDisplay || emailPrefix || 'Library Owner';
+            const libName = rawDisplay
+              ? `${rawDisplay}'s Library`
+              : `${emailPrefix || 'My'} Library & Reading Room`;
+            const codeBase = (ownerName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) || 'LIB').toUpperCase();
+            const libCode = `${codeBase}-${user.uid.slice(0, 4).toUpperCase()}`;
+            const defaultPlan =
+              subscriptionPlans.find((p) => p.status === 'active') ||
+              subscriptionPlans[0] ||
+              DEFAULT_SAAS_PLANS[0];
+
+            const provisionRes = await registerLibrary({
+              name: libName,
+              code: libCode,
+              ownerName,
+              ownerEmail: normalizedEmail,
+              ownerUid: user.uid,
+              phone: user.phoneNumber || '',
+              address: 'Main Campus',
+              plan: (defaultPlan?.tierKey || 'pro') as LibraryPlan,
+              subscriptionPlanId: defaultPlan?.id,
+            });
+
+            if (cancelled) return;
+
+            if (provisionRes.success && provisionRes.libraryId) {
+              subscribeToSingleLibraryDoc(provisionRes.libraryId);
+              return;
+            }
+
+            setTenantError(provisionRes.error || 'Could not initialize your library workspace.');
+            setLoading(false);
+            return;
+          }
+
+          if (!cancelled) {
+            setLoading(false);
+          }
+        } catch (err: any) {
+          if (!cancelled) {
+            console.warn('Tenant library resolution warning:', err);
+            setTenantError(err?.message || 'Unable to load library workspace.');
+            setLoading(false);
+          }
         }
-      );
+      };
+
+      void resolveTenantLibrary();
 
       return () => {
-        unsubLibs();
+        cancelled = true;
+        if (unsubLibDoc) {
+          unsubLibDoc();
+        }
       };
     }
-  }, [user, isSuperAdmin, userAssignedLibraryId, userDocResolved]);
+  }, [user, isSuperAdmin, userAssignedLibraryId, userAccountStatus, isUserDocReady, resolutionNonce]);
 
   // Real aggregate metrics across tenants — ONLY when isSuperAdmin is true!
   const [globalCounts, setGlobalCounts] = useState({
@@ -1721,6 +1867,8 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         currentSubscription,
         currentLibraryId,
         loading,
+        tenantError,
+        retryTenantResolution,
         isSuperAdmin,
         isSuspended,
         isViewingAsTenant,

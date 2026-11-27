@@ -56,7 +56,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setMemberCode(codeSuggestion);
       setFullName('');
       setEmail('');
-      setPhone('+1 (555) ');
+      setPhone('');
       setMemberType('student');
       setDepartment('Computer Science');
       setStatus('active');

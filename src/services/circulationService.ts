@@ -31,10 +31,14 @@ export const CirculationService = {
       return { allowed: false, reason: 'Membership card has expired. Please renew membership.' };
     }
 
-    // Check membership expiry date
+    // Check membership expiry date (date-only strings remain valid until end of that day)
     const now = new Date();
-    const expiry = new Date(member.expiryDate);
-    if (expiry < now) {
+    const expiry = new Date(
+      member.expiryDate && !member.expiryDate.includes('T')
+        ? `${member.expiryDate}T23:59:59`
+        : member.expiryDate
+    );
+    if (!Number.isNaN(expiry.getTime()) && expiry < now) {
       return { allowed: false, reason: `Membership expired on ${member.expiryDate}.` };
     }
 

@@ -83,12 +83,12 @@ interface AppContextType {
   restoreBook: (id: string) => void;
 
   // Member Actions
-  addMember: (member: Omit<Member, 'id' | 'createdAt' | 'updatedAt' | 'libraryId' | 'currentLoansCount' | 'outstandingFines'>) => { success: boolean; error?: string };
+  addMember: (member: Omit<Member, 'id' | 'createdAt' | 'updatedAt' | 'libraryId' | 'currentLoansCount' | 'outstandingFines'>) => { success: boolean; member?: Member; error?: string };
   updateMember: (id: string, updates: Partial<Member>) => { success: boolean; error?: string };
   updateMemberStatus: (id: string, status: Member['status']) => void;
 
   // Circulation Actions
-  issueBook: (bookId: string, memberId: string, customDueDate?: string, notes?: string) => { success: boolean; error?: string; loan?: Loan };
+  issueBook: (bookId: string, memberId: string, customDueDate?: string, notes?: string, memberOverride?: Member) => { success: boolean; error?: string; loan?: Loan };
   returnBook: (loanId: string, options?: { payFineNow?: boolean; paymentMethod?: PaymentMethod; notes?: string }) => { success: boolean; error?: string; fineRecord?: FineRecord };
   renewLoan: (loanId: string) => { success: boolean; error?: string };
 
@@ -612,7 +612,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     logActivity('MEMBER_REGISTERED', 'MEMBER', memberId, `Registered member ${newMember.fullName} (${newMember.memberCode})`);
     addToast({ type: 'success', title: 'Member Registered', message: `Added ${newMember.fullName} to member registry.` });
-    return { success: true };
+    return { success: true, member: newMember };
   };
 
   const updateMember = (id: string, updates: Partial<Member>) => {
@@ -639,12 +639,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // Issue Book (Circulation)
-  const issueBook = (bookId: string, memberId: string, customDueDate?: string, notes?: string) => {
+  const issueBook = (bookId: string, memberId: string, customDueDate?: string, notes?: string, memberOverride?: Member) => {
     const blocked = guardTenantWrite('blockBookIssues');
     if (blocked) return { success: false, error: blocked };
 
     const book = books.find((b) => b.id === bookId);
-    const member = members.find((m) => m.id === memberId);
+    const member = members.find((m) => m.id === memberId) || memberOverride;
 
     if (!book) return { success: false, error: 'Selected book not found.' };
     if (!member) return { success: false, error: 'Selected member not found.' };
