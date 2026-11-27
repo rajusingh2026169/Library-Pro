@@ -21,22 +21,21 @@ import {
   collection,
   doc,
   getDocs,
-  addDoc,
   updateDoc,
   onSnapshot,
   setDoc,
+  query,
+  where,
   sanitizeForFirestore,
+  provisionFirebaseAuthUser,
 } from '../services/firebase';
 import {
-  seedInitialDataIfEmpty,
   FirestoreBooks,
   FirestoreMembers,
   FirestoreLoans,
   FirestoreFines,
   FirestoreReservations,
   FirestoreSettings,
-  FirestoreLogs,
-  FirestoreUsers,
 } from '../lib/firestoreService';
 import { useTenant } from './TenantContext';
 import type { Auth } from 'firebase/auth';
@@ -104,10 +103,11 @@ interface AppContextType {
 
   // Settings & Management
   updateSettings: (newSettings: Partial<LibrarySettings>) => void;
-  addUser: (user: Omit<LibraryUser, 'id' | 'createdAt' | 'libraryId'>) => { success: boolean; error?: string };
+  addUser: (
+    user: Omit<LibraryUser, 'id' | 'createdAt' | 'libraryId'> & { password?: string }
+  ) => Promise<{ success: boolean; error?: string }> | { success: boolean; error?: string };
   updateUserRole: (userId: string, role: Role) => void;
   toggleUserStatus: (userId: string) => void;
-  resetAllDemoData: () => void;
   importBackupData: (json: string) => { success: boolean; error?: string };
   exportBackupData: () => string;
 }
@@ -115,7 +115,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const { currentLibraryId, currentLibrary } = useTenant();
+  const { currentLibraryId, currentLibrary, isSuperAdmin, tenantAccess } = useTenant();
 
   const [books, setBooks] = useState<Book[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -142,143 +142,99 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const authEmail = auth.currentUser?.email?.toLowerCase();
     const found = users.find((u) => u.id === currentUserId || (authEmail && u.email?.toLowerCase() === authEmail));
     if (found) return found;
-    if (users.length > 0) return users[0];
     return {
       id: auth.currentUser?.uid || 'user_active',
       libraryId: currentLibraryId || 'lib_main',
-      email: auth.currentUser?.email || 'admin@librarypro.com',
-      displayName: auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Librarian',
-      role: 'OWNER' as Role,
+      email: auth.currentUser?.email || '',
+      displayName: auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Library Owner',
+      role: (isSuperAdmin ? 'SUPER_ADMIN' : 'OWNER') as Role,
       status: 'active' as const,
       createdAt: new Date().toISOString(),
     };
-  }, [users, currentUserId, currentLibraryId]);
+  }, [users, currentUserId, currentLibraryId, isSuperAdmin]);
 
-  // Initial Firestore synchronization with getDocs filtered by currentLibraryId
+  // Tenant-scoped Firestore synchronization filtered strictly by currentLibraryId
   useEffect(() => {
-    const fetchInitialData = async () => {
-      try {
-        const booksSnap = await getDocs(collection(firestore, 'books'));
-        const loadedBooks = booksSnap.docs
-          .map((docSnap) => ({
-            ...(docSnap.data() as Book),
-            id: docSnap.id,
-          }))
-          .filter((b) => (b.libraryId || 'lib_main') === currentLibraryId);
-        setBooks(loadedBooks);
+    if (!currentLibraryId || !auth.currentUser) {
+      setBooks([]);
+      setMembers([]);
+      setLoans([]);
+      setReservations([]);
+      setFines([]);
+      setLogs([]);
+      setUsers([]);
+      return;
+    }
 
-        const membersSnap = await getDocs(collection(firestore, 'members'));
-        if (!membersSnap.empty) {
-          const loadedMembers = membersSnap.docs
-            .map((d) => ({ ...(d.data() as Member), id: d.id }))
-            .filter((m) => (m.libraryId || 'lib_main') === currentLibraryId);
-          setMembers(loadedMembers);
-        }
+    const qBooks = query(collection(firestore, 'books'), where('libraryId', '==', currentLibraryId));
+    const qMembers = query(collection(firestore, 'members'), where('libraryId', '==', currentLibraryId));
+    const qLoans = query(collection(firestore, 'loans'), where('libraryId', '==', currentLibraryId));
+    const qReservations = query(collection(firestore, 'reservations'), where('libraryId', '==', currentLibraryId));
+    const qFines = query(collection(firestore, 'fines'), where('libraryId', '==', currentLibraryId));
+    const qLogs = query(collection(firestore, 'activity_logs'), where('libraryId', '==', currentLibraryId));
+    const qUsers = query(collection(firestore, 'users'), where('libraryId', '==', currentLibraryId));
 
-        const loansSnap = await getDocs(collection(firestore, 'loans'));
-        if (!loansSnap.empty) {
-          const loadedLoans = loansSnap.docs
-            .map((d) => ({ ...(d.data() as Loan), id: d.id }))
-            .filter((l) => (l.libraryId || 'lib_main') === currentLibraryId);
-          setLoans(loadedLoans);
-        }
-
-        const resSnap = await getDocs(collection(firestore, 'reservations'));
-        if (!resSnap.empty) {
-          const loadedRes = resSnap.docs
-            .map((d) => ({ ...(d.data() as Reservation), id: d.id }))
-            .filter((r) => (r.libraryId || 'lib_main') === currentLibraryId);
-          setReservations(loadedRes);
-        }
-
-        const finesSnap = await getDocs(collection(firestore, 'fines'));
-        if (!finesSnap.empty) {
-          const loadedFines = finesSnap.docs
-            .map((d) => ({ ...(d.data() as FineRecord), id: d.id }))
-            .filter((f) => (f.libraryId || 'lib_main') === currentLibraryId);
-          setFines(loadedFines);
-        }
-      } catch (err) {
-        console.warn('Initial getDocs synchronization info:', err);
-      }
-    };
-
-    fetchInitialData();
-  }, [currentLibraryId]);
-
-  // Real-time synchronization for books, members, loans, reservations, and fines scoped to currentLibraryId
-  useEffect(() => {
     const unsubBooks = onSnapshot(
-      collection(firestore, 'books'),
+      qBooks,
       (snapshot) => {
-        const loaded: Book[] = snapshot.docs
-          .map((docSnap) => ({
-            ...(docSnap.data() as Book),
-            id: docSnap.id,
-          }))
-          .filter((b) => (b.libraryId || 'lib_main') === currentLibraryId);
+        const loaded: Book[] = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Book),
+          id: docSnap.id,
+        }));
         setBooks(loaded);
       },
-      (err) => console.error('Books onSnapshot sync error:', err)
+      (err) => console.warn('Books onSnapshot sync warning:', err?.code || err?.message)
     );
 
     const unsubMembers = onSnapshot(
-      collection(firestore, 'members'),
+      qMembers,
       (snapshot) => {
-        const loaded: Member[] = snapshot.docs
-          .map((docSnap) => ({
-            ...(docSnap.data() as Member),
-            id: docSnap.id,
-          }))
-          .filter((m) => (m.libraryId || 'lib_main') === currentLibraryId);
+        const loaded: Member[] = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Member),
+          id: docSnap.id,
+        }));
         setMembers(loaded);
       },
-      (err) => console.error('Members onSnapshot sync error:', err)
+      (err) => console.warn('Members onSnapshot sync warning:', err?.code || err?.message)
     );
 
     const unsubLoans = onSnapshot(
-      collection(firestore, 'loans'),
+      qLoans,
       (snapshot) => {
-        const loaded: Loan[] = snapshot.docs
-          .map((docSnap) => ({
-            ...(docSnap.data() as Loan),
-            id: docSnap.id,
-          }))
-          .filter((l) => (l.libraryId || 'lib_main') === currentLibraryId);
+        const loaded: Loan[] = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Loan),
+          id: docSnap.id,
+        }));
         setLoans(loaded);
       },
-      (err) => console.error('Loans onSnapshot sync error:', err)
+      (err) => console.warn('Loans onSnapshot sync warning:', err?.code || err?.message)
     );
 
     const unsubReservations = onSnapshot(
-      collection(firestore, 'reservations'),
+      qReservations,
       (snapshot) => {
-        const loaded: Reservation[] = snapshot.docs
-          .map((docSnap) => ({
-            ...(docSnap.data() as Reservation),
-            id: docSnap.id,
-          }))
-          .filter((r) => (r.libraryId || 'lib_main') === currentLibraryId);
+        const loaded: Reservation[] = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Reservation),
+          id: docSnap.id,
+        }));
         setReservations(loaded);
       },
-      (err) => console.error('Reservations onSnapshot sync error:', err)
+      (err) => console.warn('Reservations onSnapshot sync warning:', err?.code || err?.message)
     );
 
     const unsubFines = onSnapshot(
-      collection(firestore, 'fines'),
+      qFines,
       (snapshot) => {
-        const loaded: FineRecord[] = snapshot.docs
-          .map((docSnap) => ({
-            ...(docSnap.data() as FineRecord),
-            id: docSnap.id,
-          }))
-          .filter((f) => (f.libraryId || 'lib_main') === currentLibraryId);
+        const loaded: FineRecord[] = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as FineRecord),
+          id: docSnap.id,
+        }));
         setFines(loaded);
       },
-      (err) => console.error('Fines onSnapshot sync error:', err)
+      (err) => console.warn('Fines onSnapshot sync warning:', err?.code || err?.message)
     );
 
-    // Settings listener - tenant specific or fallback
+    // Settings listener - tenant specific
     const settingsDocId = currentLibraryId === 'lib_main' ? 'main_config' : `settings_${currentLibraryId}`;
     const unsubSettings = onSnapshot(
       doc(firestore, 'settings', settingsDocId),
@@ -291,47 +247,45 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             loaded.currency === 'USD';
           setSettings(
             needsInrNormalized
-              ? { ...loaded, currency: 'INR', currencySymbol: '₹' }
-              : loaded
+              ? { ...loaded, libraryId: currentLibraryId, currency: 'INR', currencySymbol: '₹' }
+              : { ...loaded, libraryId: currentLibraryId }
           );
         } else if (currentLibrary) {
-          // Adapt default settings from current library with INR
           setSettings((prev) => ({
             ...prev,
+            id: settingsDocId,
             libraryId: currentLibrary.id,
             libraryName: currentLibrary.name,
+            institutionName: currentLibrary.name,
             branchCode: currentLibrary.code,
             email: currentLibrary.ownerEmail,
-            phone: currentLibrary.phone,
+            phone: currentLibrary.phone || '',
+            address: currentLibrary.address || currentLibrary.city || '',
             currency: !prev.currency || prev.currency === 'USD' ? 'INR' : prev.currency,
             currencySymbol: !prev.currencySymbol || prev.currencySymbol === '$' ? '₹' : prev.currencySymbol,
           }));
         }
       },
-      (err) => console.error('Settings onSnapshot error:', err)
+      (err) => console.warn('Settings onSnapshot warning:', err?.code || err?.message)
     );
 
     const unsubLogs = onSnapshot(
-      collection(firestore, 'activity_logs'),
+      qLogs,
       (snapshot) => {
-        if (!snapshot.empty) {
-          const loaded = snapshot.docs.map((d) => ({ ...(d.data() as ActivityLog), id: d.id }));
-          loaded.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-          setLogs(loaded);
-        }
+        const loaded = snapshot.docs.map((d) => ({ ...(d.data() as ActivityLog), id: d.id }));
+        loaded.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+        setLogs(loaded);
       },
-      (err) => console.error('Activity logs onSnapshot error:', err)
+      (err) => console.warn('Activity logs onSnapshot warning:', err?.code || err?.message)
     );
 
     const unsubUsers = onSnapshot(
-      collection(firestore, 'users'),
+      qUsers,
       (snapshot) => {
-        if (!snapshot.empty) {
-          const loaded = snapshot.docs.map((d) => ({ ...(d.data() as LibraryUser), id: d.id }));
-          setUsers(loaded);
-        }
+        const loaded = snapshot.docs.map((d) => ({ ...(d.data() as LibraryUser), id: d.id }));
+        setUsers(loaded);
       },
-      (err) => console.error('Users onSnapshot error:', err)
+      (err) => console.warn('Users onSnapshot warning:', err?.code || err?.message)
     );
 
     return () => {
@@ -344,7 +298,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       unsubLogs();
       unsubUsers();
     };
-  }, [currentLibraryId]);
+  }, [currentLibraryId, currentLibrary]);
 
   // Sync to local cache storage on updates as fallback
   useEffect(() => {
@@ -443,17 +397,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
-  // Activity Logger
+  // Activity Logger scoped to active libraryId
   const logActivity = (
     action: ActivityLog['action'],
     entityType: ActivityLog['entityType'],
     entityId: string,
     description: string
   ) => {
+    const targetLibId = currentLibraryId || settings.libraryId;
+    if (!targetLibId) return;
     const logId = `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const newLog: ActivityLog = {
       id: logId,
-      libraryId: settings.libraryId,
+      libraryId: targetLibId,
+      scope: 'TENANT',
       userId: currentUser.id,
       userName: currentUser.displayName,
       userRole: currentUser.role,
@@ -464,9 +421,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       timestamp: new Date().toISOString(),
     };
     setLogs((prev) => [newLog, ...prev.slice(0, 199)]);
-    setDoc(doc(firestore, 'activity_logs', logId), newLog).catch((err) =>
+    setDoc(doc(firestore, 'activity_logs', logId), sanitizeForFirestore(newLog)).catch((err) =>
       console.error('Failed to log to Firestore:', err)
     );
+  };
+
+  // Helper to block restricted write operations when library is suspended, pending, cancelled, or expired
+  const guardTenantWrite = (restrictionKey: keyof typeof tenantAccess.restrictions): string | null => {
+    if (isSuperAdmin) return null;
+    if (!tenantAccess.isRestricted) return null;
+    if (tenantAccess.isSuspended || tenantAccess.isPending || tenantAccess.isCancelled || tenantAccess.restrictions[restrictionKey]) {
+      const msg = tenantAccess.restrictionMessage || 'This action is restricted due to your account or subscription status.';
+      addToast({ type: 'error', title: tenantAccess.restrictionTitle || 'Action Restricted', message: msg });
+      return msg;
+    }
+    return null;
   };
 
   // Dashboard Metrics
@@ -505,6 +474,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Book Actions
   const addBook = (bookData: Omit<Book, 'id' | 'createdAt' | 'updatedAt' | 'libraryId'>) => {
+    const blocked = guardTenantWrite('blockBookIssues');
+    if (blocked) return { success: false, error: blocked };
+
     if (!hasPermission('LIBRARIAN')) {
       addToast({ type: 'error', title: 'Unauthorized', message: 'Only Librarians and Admins can catalog books.' });
       return { success: false, error: 'Unauthorized' };
@@ -522,15 +494,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const newBook: Book = {
       ...bookData,
       id: bookId,
-      libraryId: settings.libraryId,
+      libraryId: currentLibraryId || settings.libraryId,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
 
     setBooks((prev) => [newBook, ...prev.filter((b) => b.id !== bookId)]);
 
-    // Save directly to Firestore with guaranteed consistent ID
-    setDoc(docRef, newBook).catch((err) => {
+    setDoc(docRef, sanitizeForFirestore(newBook)).catch((err) => {
       console.error('Error saving book to Firestore with setDoc:', err);
     });
 
@@ -573,8 +544,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const archiveBook = (id: string) => {
-    if (!hasPermission('SUPER_ADMIN')) {
-      addToast({ type: 'error', title: 'Unauthorized', message: 'Only Super Admins can archive books.' });
+    const blocked = guardTenantWrite('blockBookIssues');
+    if (blocked) return;
+    if (!hasPermission('OWNER')) {
+      addToast({ type: 'error', title: 'Unauthorized', message: 'Only Library Owners and Admins can archive books.' });
       return;
     }
     const updatedAt = new Date().toISOString();
@@ -587,7 +560,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const restoreBook = (id: string) => {
-    if (!hasPermission('SUPER_ADMIN')) {
+    const blocked = guardTenantWrite('blockBookIssues');
+    if (blocked) return;
+    if (!hasPermission('OWNER')) {
       addToast({ type: 'error', title: 'Unauthorized', message: 'Permission denied.' });
       return;
     }
@@ -603,6 +578,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const addMember = (
     memberData: Omit<Member, 'id' | 'createdAt' | 'updatedAt' | 'libraryId' | 'currentLoansCount' | 'outstandingFines'>
   ) => {
+    const blocked = guardTenantWrite('blockStudentAdmissions');
+    if (blocked) return { success: false, error: blocked };
     if (!hasPermission('ASSISTANT')) {
       addToast({ type: 'error', title: 'Unauthorized', message: 'Permission denied.' });
       return { success: false, error: 'Unauthorized' };
@@ -620,7 +597,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const newMember: Member = {
       ...memberData,
       id: memberId,
-      libraryId: settings.libraryId,
+      libraryId: currentLibraryId || settings.libraryId,
       currentLoansCount: 0,
       outstandingFines: 0,
       createdAt: nowIso,
@@ -629,8 +606,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     setMembers((prev) => [newMember, ...prev.filter((m) => m.id !== memberId)]);
 
-    // Save directly to Firestore with guaranteed consistent ID
-    setDoc(docRef, newMember).catch((err) => {
+    setDoc(docRef, sanitizeForFirestore(newMember)).catch((err) => {
       console.error('Error saving member to Firestore with setDoc:', err);
     });
 
@@ -664,6 +640,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Issue Book (Circulation)
   const issueBook = (bookId: string, memberId: string, customDueDate?: string, notes?: string) => {
+    const blocked = guardTenantWrite('blockBookIssues');
+    if (blocked) return { success: false, error: blocked };
+
     const book = books.find((b) => b.id === bookId);
     const member = members.find((m) => m.id === memberId);
 
@@ -686,7 +665,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const newLoan: Loan = {
       id: loanId,
-      libraryId: settings.libraryId,
+      libraryId: currentLibraryId || settings.libraryId,
       bookId: book.id,
       bookTitle: book.title,
       bookIsbn: book.isbn,
@@ -780,7 +759,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       createdFine = {
         id: fineId,
-        libraryId: settings.libraryId,
+        libraryId: currentLibraryId || settings.libraryId,
         loanId: loan.id,
         memberId: loan.memberId,
         memberCode: loan.memberCode,
@@ -982,7 +961,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const resId = resDocRef.id;
     const newRes: Reservation = {
       id: resId,
-      libraryId: settings.libraryId,
+      libraryId: currentLibraryId || settings.libraryId,
       bookId: book.id,
       bookTitle: book.title,
       bookIsbn: book.isbn,
@@ -1038,6 +1017,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Fine Payment Actions
   const collectFinePayment = (fineId: string, method: PaymentMethod, notes?: string) => {
+    const blocked = guardTenantWrite('blockFeeCollection');
+    if (blocked) return { success: false, error: blocked };
+
     const fine = fines.find((f) => f.id === fineId);
     if (!fine) return { success: false, error: 'Fine record not found' };
     if (fine.status === 'paid') return { success: false, error: 'Fine is already paid' };
@@ -1057,7 +1039,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setFines((prev) =>
       prev.map((f) => (f.id === fineId ? { ...f, ...fineUpdates } : f))
     );
-    updateDoc(doc(firestore, 'fines', fineId), fineUpdates).catch(console.error);
+    updateDoc(doc(firestore, 'fines', fineId), sanitizeForFirestore(fineUpdates)).catch(console.error);
 
     const member = members.find((m) => m.id === fine.memberId);
     if (member) {
@@ -1101,8 +1083,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const waiveFine = (fineId: string, reason: string) => {
-    if (!hasPermission('SUPER_ADMIN')) {
-      addToast({ type: 'error', title: 'Unauthorized', message: 'Only Super Admins have permission to waive fines.' });
+    const blocked = guardTenantWrite('blockFeeCollection');
+    if (blocked) return { success: false, error: blocked };
+    if (!hasPermission('OWNER')) {
+      addToast({ type: 'error', title: 'Unauthorized', message: 'Only Library Owners and Super Admins can waive fines.' });
       return { success: false, error: 'Unauthorized' };
     }
 
@@ -1148,8 +1132,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Settings & Users
   const updateSettings = (newSettings: Partial<LibrarySettings>) => {
-    if (!hasPermission('SUPER_ADMIN')) {
-      addToast({ type: 'error', title: 'Unauthorized', message: 'Only Super Admins can update system settings.' });
+    const blocked = guardTenantWrite('blockStaffChanges');
+    if (blocked) return;
+    if (!hasPermission('OWNER')) {
+      addToast({ type: 'error', title: 'Unauthorized', message: 'Only Library Owners and Admins can update settings.' });
       return;
     }
     const updated = { ...settings, ...newSettings, libraryId: currentLibraryId };
@@ -1161,42 +1147,74 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addToast({ type: 'success', title: 'Settings Saved', message: 'Library parameters updated.' });
   };
 
-  const addUser = (userData: Omit<LibraryUser, 'id' | 'createdAt' | 'libraryId'>) => {
-    if (!hasPermission('SUPER_ADMIN')) {
+  const addUser = async (
+    userData: Omit<LibraryUser, 'id' | 'createdAt' | 'libraryId'> & { password?: string }
+  ) => {
+    const blocked = guardTenantWrite('blockStaffChanges');
+    if (blocked) return { success: false, error: blocked };
+    if (!hasPermission('OWNER')) {
       addToast({ type: 'error', title: 'Unauthorized', message: 'Permission denied.' });
       return { success: false, error: 'Unauthorized' };
     }
+    if (currentLibrary?.maxStaff && users.length >= currentLibrary.maxStaff) {
+      const msg = `Staff limit (${currentLibrary.maxStaff}) reached for your current SaaS subscription plan.`;
+      addToast({ type: 'error', title: 'Plan Limit Reached', message: msg });
+      return { success: false, error: msg };
+    }
+    // Never allow library owners to create SUPER_ADMIN staff accounts
+    const safeRole: Role = userData.role === 'SUPER_ADMIN' && !isSuperAdmin ? 'OWNER' : userData.role;
+    const { password: staffPassword, ...cleanUserFields } = userData;
 
-    const userDocRef = doc(collection(firestore, 'users'));
-    const userId = userDocRef.id;
+    let userId = '';
+    if (staffPassword && staffPassword.length >= 6) {
+      const authRes = await provisionFirebaseAuthUser(
+        cleanUserFields.email,
+        staffPassword,
+        cleanUserFields.displayName
+      );
+      if (authRes.error) {
+        addToast({ type: 'error', title: 'Staff Auth Provisioning Failed', message: authRes.error });
+        return { success: false, error: authRes.error };
+      }
+      userId = authRes.uid || '';
+    }
+
+    const userDocRef = userId ? doc(firestore, 'users', userId) : doc(collection(firestore, 'users'));
+    const finalUserId = userDocRef.id;
     const newUser: LibraryUser = {
-      ...userData,
-      id: userId,
-      libraryId: settings.libraryId,
+      ...cleanUserFields,
+      role: safeRole,
+      id: finalUserId,
+      libraryId: currentLibraryId || settings.libraryId,
       createdAt: new Date().toISOString(),
     };
 
-    setUsers((prev) => [...prev.filter((u) => u.id !== userId), newUser]);
-    setDoc(userDocRef, newUser).catch(console.error);
+    setUsers((prev) => [...prev.filter((u) => u.id !== finalUserId), newUser]);
+    await setDoc(userDocRef, sanitizeForFirestore(newUser), { merge: true }).catch(console.error);
 
-    logActivity('USER_CREATED', 'USER', userId, `Added staff account for ${newUser.displayName} (${newUser.role})`);
+    logActivity('USER_CREATED', 'USER', finalUserId, `Added staff account for ${newUser.displayName} (${newUser.role})`);
     addToast({ type: 'success', title: 'User Created', message: `Staff account added for ${newUser.displayName}.` });
     return { success: true };
   };
 
   const updateUserRole = (userId: string, role: Role) => {
-    if (!hasPermission('SUPER_ADMIN')) {
+    const blocked = guardTenantWrite('blockStaffChanges');
+    if (blocked) return;
+    if (!hasPermission('OWNER')) {
       addToast({ type: 'error', title: 'Unauthorized', message: 'Permission denied.' });
       return;
     }
-    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
-    updateDoc(doc(firestore, 'users', userId), { role }).catch(console.error);
-    logActivity('USER_UPDATED', 'USER', userId, `Changed role to ${role}`);
+    const safeRole: Role = role === 'SUPER_ADMIN' && !isSuperAdmin ? 'OWNER' : role;
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: safeRole } : u)));
+    updateDoc(doc(firestore, 'users', userId), { role: safeRole }).catch(console.error);
+    logActivity('USER_UPDATED', 'USER', userId, `Changed role to ${safeRole}`);
     addToast({ type: 'info', title: 'Role Updated', message: 'Staff permission tier updated.' });
   };
 
   const toggleUserStatus = (userId: string) => {
-    if (!hasPermission('SUPER_ADMIN')) {
+    const blocked = guardTenantWrite('blockStaffChanges');
+    if (blocked) return;
+    if (!hasPermission('OWNER')) {
       addToast({ type: 'error', title: 'Unauthorized', message: 'Permission denied.' });
       return;
     }
@@ -1214,35 +1232,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addToast({ type: 'info', title: 'User Status Toggled', message: 'Staff status updated.' });
   };
 
-  const resetAllDemoData = () => {
-    StorageService.resetAllToDemoData();
-    setBooks(StorageService.getBooks());
-    setMembers(StorageService.getMembers());
-    setLoans(StorageService.getLoans());
-    setReservations(StorageService.getReservations());
-    setFines(StorageService.getFines());
-    setUsers(StorageService.getUsers());
-    setSettings(StorageService.getSettings());
-    setLogs(StorageService.getLogs());
-    seedInitialDataIfEmpty().catch(console.error);
-    addToast({
-      type: 'info',
-      title: 'Demo Data Restored',
-      message: 'Catalog, loans, patrons, and settings have been reset to demo state and synced to Firestore.',
-    });
-  };
-
   const importBackupData = (json: string) => {
+    const blocked = guardTenantWrite('blockStaffChanges');
+    if (blocked) return { success: false, error: blocked };
     const res = StorageService.importBackup(json);
     if (res.success) {
-      const bks = StorageService.getBooks();
-      const mems = StorageService.getMembers();
-      const lns = StorageService.getLoans();
-      const rsvs = StorageService.getReservations();
-      const fns = StorageService.getFines();
-      const usrs = StorageService.getUsers();
-      const setts = StorageService.getSettings();
-      const lgs = StorageService.getLogs();
+      const targetLibId = currentLibraryId || settings.libraryId;
+      const bks = StorageService.getBooks().map((x) => ({ ...x, libraryId: targetLibId }));
+      const mems = StorageService.getMembers().map((x) => ({ ...x, libraryId: targetLibId }));
+      const lns = StorageService.getLoans().map((x) => ({ ...x, libraryId: targetLibId }));
+      const rsvs = StorageService.getReservations().map((x) => ({ ...x, libraryId: targetLibId }));
+      const fns = StorageService.getFines().map((x) => ({ ...x, libraryId: targetLibId }));
+      const usrs = StorageService.getUsers().map((x) => ({ ...x, libraryId: targetLibId }));
+      const setts = { ...StorageService.getSettings(), libraryId: targetLibId };
+      const lgs = StorageService.getLogs().map((x) => ({ ...x, libraryId: targetLibId }));
 
       setBooks(bks);
       setMembers(mems);
@@ -1270,7 +1273,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const exportBackupData = () => {
     logActivity('DATA_EXPORTED', 'SYSTEM', 'system_export', 'Exported full library database JSON backup');
-    return StorageService.exportFullBackup();
+    const backup = {
+      version: '2.0',
+      libraryId: currentLibraryId,
+      libraryName: currentLibrary?.name || settings.libraryName,
+      exportedAt: new Date().toISOString(),
+      books,
+      members,
+      loans,
+      reservations,
+      fines,
+      users,
+      settings,
+      logs,
+    };
+    return JSON.stringify(backup, null, 2);
   };
 
   return (
@@ -1315,7 +1332,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         addUser,
         updateUserRole,
         toggleUserStatus,
-        resetAllDemoData,
         importBackupData,
         exportBackupData,
       }}

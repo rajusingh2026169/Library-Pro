@@ -5,7 +5,9 @@ import { LibraryUser, Role } from '../../types';
 interface UserFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: Omit<LibraryUser, 'id' | 'createdAt' | 'libraryId'>) => void;
+  onSubmit: (
+    data: Omit<LibraryUser, 'id' | 'createdAt' | 'libraryId'> & { password?: string }
+  ) => void;
 }
 
 export const UserFormModal: React.FC<UserFormModalProps> = ({
@@ -15,8 +17,9 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
 }) => {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState<Role>('LIBRARIAN');
-  const [status, setStatus] = useState<'active' | 'inactive'>('active');
+  const [status] = useState<'active' | 'inactive'>('active');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -24,6 +27,9 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
     const newErrors: Record<string, string> = {};
     if (!displayName.trim()) newErrors.displayName = 'Name is required';
     if (!email.trim() || !email.includes('@')) newErrors.email = 'Valid email is required';
+    if (password && password.length < 6) {
+      newErrors.password = 'Password must be at least 6 characters';
+    }
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
@@ -35,7 +41,12 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
       email: email.trim().toLowerCase(),
       role,
       status,
+      ...(password ? { password } : {}),
     });
+    setDisplayName('');
+    setEmail('');
+    setPassword('');
+    setErrors({});
     onClose();
   };
 
@@ -70,10 +81,24 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="elena@library.edu"
+            placeholder="staff@library.com"
             className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:border-indigo-500"
           />
           {errors.email && <p className="text-[11px] text-rose-500 mt-1">{errors.email}</p>}
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+            Login Password (Optional for Firebase Auth)
+          </label>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Min 6 characters to enable immediate sign-in"
+            className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:border-indigo-500"
+          />
+          {errors.password && <p className="text-[11px] text-rose-500 mt-1">{errors.password}</p>}
         </div>
 
         <div>
@@ -87,7 +112,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
           >
             <option value="ASSISTANT">Assistant (Circulation Desk & Patron Search)</option>
             <option value="LIBRARIAN">Librarian (Cataloging, Holds, Patron Management)</option>
-            <option value="SUPER_ADMIN">Super Admin (System Settings, Staff Roles, Full Control)</option>
+            <option value="OWNER">Co-Owner / Manager (Settings, Staff Roles, Full Library Control)</option>
           </select>
         </div>
 

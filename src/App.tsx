@@ -8,7 +8,8 @@ import { ToastContainer } from './components/common/Toast';
 import { LoginPage } from './components/auth/LoginPage';
 import { TenantProvider, useTenant } from './context/TenantContext';
 import { SuperAdminHQView } from './components/superAdmin/SuperAdminHQView';
-import { SuspendedNotice } from './components/common/SuspendedNotice';
+import { TenantAccessBanner } from './components/common/SuspendedNotice';
+import { OwnerSubscriptionView } from './components/subscription/OwnerSubscriptionView';
 import { BookOpen, Loader2, Crown } from 'lucide-react';
 
 // Module Views
@@ -127,6 +128,9 @@ function MainApp() {
           onSelectMemberResult={handleSelectMemberFromSearch}
         />
 
+        {/* Tenant Account & Subscription Restriction Banner */}
+        <TenantAccessBanner onOpenSubscription={() => setActiveTab('subscription')} />
+
         {/* Dynamic Page Views */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {activeTab === 'dashboard' && (
@@ -146,7 +150,10 @@ function MainApp() {
             />
           )}
 
-          {activeTab === 'reading_room' && <ReadingRoomMainView />}
+          {activeTab === 'reading_room' && <ReadingRoomMainView initialTab="seats" />}
+          {activeTab === 'seats' && <ReadingRoomMainView initialTab="seats" />}
+          {activeTab === 'attendance' && <ReadingRoomMainView initialTab="attendance" />}
+          {activeTab === 'payments' && <ReadingRoomMainView initialTab="reports" />}
 
           {activeTab === 'books' && (
             <BooksList
@@ -203,6 +210,8 @@ function MainApp() {
           {activeTab === 'reports' && <ReportsView />}
 
           {activeTab === 'users' && <UsersList />}
+
+          {activeTab === 'subscription' && <OwnerSubscriptionView />}
 
           {activeTab === 'settings' && <SettingsView />}
 
@@ -340,12 +349,7 @@ function AuthenticatedApp() {
     return <SuperAdminHQView />;
   }
 
-  // If library is suspended and user is not Super Admin, show Suspended Notice!
-  if (isSuspended && !isSuperAdmin) {
-    return <SuspendedNotice />;
-  }
-
-  // Authenticated: mount data providers and dashboard scoped to tenant
+  // Authenticated: mount data providers and dashboard scoped to tenant (suspended/expired owners get read-only access + status banner)
   return (
     <AppProvider>
       <ReadingRoomProvider>

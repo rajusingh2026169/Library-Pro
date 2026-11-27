@@ -159,20 +159,37 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
       setUser(cred.user);
 
-      // Automatically sync or record credential profile in Firestore 'users' collection
       if (cred.user) {
         try {
+          const normalizedEmail = cred.user.email?.toLowerCase().trim() || email.trim().toLowerCase();
+          const isSuper = normalizedEmail === 'admin@librarypro.com';
           const userDocRef = doc(firestore, 'users', cred.user.uid);
-          await setDoc(userDocRef, sanitizeForFirestore({
-            id: cred.user.uid,
-            email: cred.user.email?.toLowerCase().trim() || email.trim().toLowerCase(),
-            displayName: cred.user.displayName || email.split('@')[0],
-            lastLoginAt: new Date().toISOString(),
-            status: 'active',
-            role: (cred.user.email?.toLowerCase().trim() === 'admin@librarypro.com') ? 'SUPER_ADMIN' : 'OWNER',
-          }), { merge: true });
+          await setDoc(
+            userDocRef,
+            sanitizeForFirestore({
+              id: cred.user.uid,
+              email: normalizedEmail,
+              displayName: cred.user.displayName || email.split('@')[0],
+              lastLoginAt: new Date().toISOString(),
+              ...(isSuper ? { role: 'SUPER_ADMIN', libraryId: 'platform_hq', status: 'active' } : {}),
+            }),
+            { merge: true }
+          );
+
+          if (isSuper) {
+            await setDoc(
+              doc(firestore, 'super_admins', cred.user.uid),
+              {
+                id: cred.user.uid,
+                email: normalizedEmail,
+                role: 'SUPER_ADMIN',
+                lastLoginAt: new Date().toISOString(),
+              },
+              { merge: true }
+            );
+          }
         } catch (dbErr) {
-          console.warn('Could not update user record on login:', dbErr);
+          console.warn('Could not sync user record on login:', dbErr);
         }
       }
 
@@ -198,7 +215,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
 
     try {
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), pass);
+      const normalizedEmail = email.trim().toLowerCase();
+      const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, pass);
       if (displayName && cred.user) {
         await updateProfile(cred.user, { displayName });
       }
@@ -206,33 +224,39 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setUser(cred.user);
       }
 
-      // Automatically save registered user's email, password record, and metadata into Firestore 'users' collection
       if (cred.user) {
         try {
           const userDocRef = doc(firestore, 'users', cred.user.uid);
-          const isSuper = (email.trim().toLowerCase() === 'admin@librarypro.com');
-          await setDoc(userDocRef, sanitizeForFirestore({
-            id: cred.user.uid,
-            email: email.trim().toLowerCase(),
-            savedPassword: pass, // Stored safely for admin audit as requested by user
-            displayName: displayName || email.split('@')[0],
-            role: isSuper ? 'SUPER_ADMIN' : 'OWNER',
-            status: 'active',
-            createdAt: new Date().toISOString(),
-            registeredAt: new Date().toISOString(),
-          }), { merge: true });
-
-          // Also register in super_admins only if email is admin@librarypro.com
-          if (isSuper) {
-            await setDoc(doc(firestore, 'super_admins', cred.user.uid), {
+          const isSuper = normalizedEmail === 'admin@librarypro.com';
+          await setDoc(
+            userDocRef,
+            sanitizeForFirestore({
               id: cred.user.uid,
-              email: email.trim().toLowerCase(),
-              role: 'SUPER_ADMIN',
+              email: normalizedEmail,
+              displayName: displayName || normalizedEmail.split('@')[0],
+              role: isSuper ? 'SUPER_ADMIN' : 'OWNER',
+              ...(isSuper ? { libraryId: 'platform_hq' } : {}),
+              status: 'active',
               createdAt: new Date().toISOString(),
-            }, { merge: true });
+              registeredAt: new Date().toISOString(),
+            }),
+            { merge: true }
+          );
+
+          if (isSuper) {
+            await setDoc(
+              doc(firestore, 'super_admins', cred.user.uid),
+              {
+                id: cred.user.uid,
+                email: normalizedEmail,
+                role: 'SUPER_ADMIN',
+                createdAt: new Date().toISOString(),
+              },
+              { merge: true }
+            );
           }
         } catch (dbErr) {
-          console.warn('Failed to record user credentials in Firestore:', dbErr);
+          console.warn('Failed to record user profile in Firestore:', dbErr);
         }
       }
 

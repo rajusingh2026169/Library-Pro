@@ -82,15 +82,17 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
             {/* Photo & Student Main Info */}
             <div className="p-5 flex flex-col items-center text-center">
               <div className="relative">
-                <img
-                  src={student.photoUrl}
-                  alt={student.name}
-                  className="w-24 h-24 rounded-full object-cover border-4 border-indigo-600 shadow-md bg-slate-100"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src =
-                      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80';
-                  }}
-                />
+                {student.photoUrl ? (
+                  <img
+                    src={student.photoUrl}
+                    alt={student.name}
+                    className="w-24 h-24 rounded-full object-cover border-4 border-indigo-600 shadow-md bg-slate-100"
+                  />
+                ) : (
+                  <div className="w-24 h-24 rounded-full border-4 border-indigo-600 shadow-md bg-indigo-100 text-indigo-700 font-black text-2xl flex items-center justify-center">
+                    {student.name.charAt(0).toUpperCase()}
+                  </div>
+                )}
                 <span
                   className={`absolute bottom-0 right-0 px-2 py-0.5 text-[10px] font-extrabold rounded-full border border-white uppercase shadow-xs ${
                     student.status === 'active'

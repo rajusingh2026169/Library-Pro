@@ -52,7 +52,7 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
   const [joiningDate, setJoiningDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [planId, setPlanId] = useState(() => (plans.length > 0 ? plans[0].id : ''));
   const [allottedSeatId, setAllottedSeatId] = useState(preselectedSeatId || '');
-  const [photoUrl, setPhotoUrl] = useState(PRESET_AVATARS[0]);
+  const [photoUrl, setPhotoUrl] = useState('');
   const [emergencyContact, setEmergencyContact] = useState('');
   const [notes, setNotes] = useState('');
 

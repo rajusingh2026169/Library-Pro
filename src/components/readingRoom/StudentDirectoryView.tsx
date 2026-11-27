@@ -255,15 +255,17 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
                       {/* Student Info */}
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
-                          <img
-                            src={student.photoUrl}
-                            alt={student.name}
-                            className="w-10 h-10 rounded-full object-cover border-2 border-indigo-200 bg-slate-100 shrink-0"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src =
-                                'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80';
-                            }}
-                          />
+                          {student.photoUrl ? (
+                            <img
+                              src={student.photoUrl}
+                              alt={student.name}
+                              className="w-10 h-10 rounded-full object-cover border-2 border-indigo-200 bg-slate-100 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full border-2 border-indigo-200 bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                              {student.name.charAt(0).toUpperCase()}
+                            </div>
+                          )}
                           <div className="min-w-0">
                             <h4 className="font-bold text-slate-900 text-xs truncate max-w-[150px]">
                               {student.name}

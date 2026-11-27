@@ -79,7 +79,7 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
       setCallNumber('000 GEN');
       setTotalCopies(3);
       setAvailableCopies(3);
-      setCoverImage('https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600&auto=format&fit=crop&q=80');
+      setCoverImage('');
       setLanguage('English');
       setDescription('');
       setStatus('available');

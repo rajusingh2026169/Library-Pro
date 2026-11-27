@@ -21,6 +21,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTenant } from '../../context/TenantContext';
 import {
   firebaseConfig,
+  auth,
   firestore,
   collection,
   getDocs,
@@ -43,7 +44,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
     getFormattedErrorMessage,
   } = useAuth();
 
-  const { registerLibrary, libraries } = useTenant();
+  const { registerLibrary, subscriptionPlans } = useTenant();
 
   const [mode, setMode] = useState<'signin' | 'register_library' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
@@ -60,8 +61,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const [libOwnerName, setLibOwnerName] = useState('');
   const [libEmail, setLibEmail] = useState('');
   const [libPhone, setLibPhone] = useState('');
+  const [libAddress, setLibAddress] = useState('');
   const [libCity, setLibCity] = useState('');
-  const [libPlan, setLibPlan] = useState<LibraryPlan>('pro');
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('');
+
+  const activePlans = subscriptionPlans.filter((p) => p.status === 'active');
+  const effectivePlan =
+    activePlans.find((p) => p.id === selectedPlanId) || activePlans[0] || subscriptionPlans[0];
 
   const isHindi = language === 'hi';
 
@@ -99,7 +105,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
         // Case 1: Super Admin first-time sign-in with designated credentials
         if (normalizedEmail === 'admin@librarypro.com') {
-          if (password === 'Admin@2027') {
+          if (password === 'Librarypro@2026') {
             try {
               await signUpWithEmail(normalizedEmail, password, 'Super Administrator');
             } catch (signUpErr: any) {
@@ -116,7 +122,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
             throw signInErr;
           }
         } else {
-          // Case 2: Library owner provisioned from Super Admin HQ (exists in Firestore 'users' with savedPassword)
+          // Case 2: Provisioned user check in Firestore (if legacy pending profile exists)
           let provisionedSuccess = false;
           try {
             const q = query(
@@ -137,7 +143,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
               provisionedSuccess = true;
             }
           } catch (provisionErr: any) {
-            // If Firebase Auth already has this email with another password, fall back to invalid-credential message
             if (provisionErr?.code !== 'auth/email-already-in-use') {
               throw provisionErr;
             }
@@ -163,11 +168,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
     const normalizedOwnerEmail = libEmail.trim().toLowerCase();
     const normalizedCode = libCode.trim().toUpperCase();
 
-    if (!libName.trim() || !normalizedCode || !libOwnerName.trim() || !normalizedOwnerEmail || !password) {
+    if (
+      !libName.trim() ||
+      !normalizedCode ||
+      !libOwnerName.trim() ||
+      !normalizedOwnerEmail ||
+      !libPhone.trim() ||
+      !libAddress.trim() ||
+      !password
+    ) {
       setErrorMessage(
         isHindi
-          ? 'कृपया सभी आवश्यक फ़ील्ड (पुस्तकालय नाम, कोड, संचालक नाम, ईमेल, पासवर्ड) भरें।'
-          : 'Please fill in all required library registration fields.'
+          ? 'कृपया सभी आवश्यक फ़ील्ड (पुस्तकालय नाम, कोड, संचालक नाम, ईमेल, मोबाइल, पता, पासवर्ड) भरें।'
+          : 'Please fill in all required registration fields (Library Name, Code, Owner, Email, Mobile, Address, and Password).'
       );
       return;
     }
@@ -190,49 +203,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
       return;
     }
 
-    const duplicateEmail = libraries.some(
-      (l) => l.ownerEmail?.toLowerCase() === normalizedOwnerEmail
-    );
-    if (duplicateEmail) {
-      setErrorMessage(
-        isHindi
-          ? 'इस ईमेल से एक पुस्तकालय पहले से पंजीकृत है। कृपया लॉगिन करें।'
-          : 'A library is already registered with this email. Please sign in instead.'
-      );
-      return;
-    }
-
-    const duplicateCode = libraries.some(
-      (l) => l.code?.toUpperCase() === normalizedCode
-    );
-    if (duplicateCode) {
-      setErrorMessage(
-        isHindi
-          ? `ब्रांच कोड "${normalizedCode}" पहले से उपयोग में है। कृपया कोई अन्य कोड चुनें।`
-          : `Branch code "${normalizedCode}" is already in use. Please choose a different code.`
-      );
-      return;
-    }
-
     setIsLoading(true);
     let authCreated = false;
     try {
       // 1. Create Firebase Auth account first while deferring UI redirect until tenant is provisioned
-      await signUpWithEmail(normalizedOwnerEmail, password, libOwnerName.trim(), {
+      const cred = await signUpWithEmail(normalizedOwnerEmail, password, libOwnerName.trim(), {
         deferStateUpdate: true,
       });
       authCreated = true;
 
-      // 2. Provision new library tenant in Firestore
+      // 2. Provision new library tenant in Firestore with unique ID, 100+ seats & SaaS subscription
       const regRes = await registerLibrary({
         name: libName.trim(),
         code: normalizedCode,
         ownerName: libOwnerName.trim(),
         ownerEmail: normalizedOwnerEmail,
+        ownerUid: cred.user?.uid || auth.currentUser?.uid,
         phone: libPhone.trim(),
-        plan: libPlan,
+        address: libAddress.trim(),
+        plan: (effectivePlan?.tierKey || 'pro') as LibraryPlan,
+        subscriptionPlanId: effectivePlan?.id,
         city: libCity.trim(),
-        password: password,
       });
 
       if (!regRes.success) {
@@ -241,8 +232,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
       setSuccessMessage(
         isHindi
-          ? `पुस्तकालय "${libName}" सफलतापूर्वक पंजीकृत हो गया! डैशबोर्ड लोड हो रहा है...`
-          : `Library "${libName}" registered successfully! Redirecting to dashboard...`
+          ? `पुस्तकालय "${libName}" (ID: ${regRes.libraryId}) सफलतापूर्वक पंजीकृत हो गया! डैशबोर्ड लोड हो रहा है...`
+          : `Library "${libName}" registered (ID: ${regRes.libraryId})! Launching your dashboard...`
       );
 
       // 3. Commit authenticated user state so AuthenticatedApp routes straight into the new Library Dashboard
@@ -587,16 +578,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      {isHindi ? 'SaaS प्लान' : 'Membership Plan'}
+                      {isHindi ? 'सब्सक्रिप्शन प्लान *' : 'Subscription Plan *'}
                     </label>
                     <select
-                      value={libPlan}
-                      onChange={(e) => setLibPlan(e.target.value as LibraryPlan)}
+                      value={effectivePlan?.id || ''}
+                      onChange={(e) => setSelectedPlanId(e.target.value)}
                       className="w-full px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs focus:outline-hidden focus:border-indigo-500"
                     >
-                      <option value="starter">Starter (105+ Seats)</option>
-                      <option value="pro">Pro (120+ Seats)</option>
-                      <option value="enterprise">Enterprise (150+ Seats)</option>
+                      {(activePlans.length > 0 ? activePlans : subscriptionPlans).map((plan) => (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.name} (₹{plan.price} / {plan.durationDays}d)
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -640,12 +633,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      {isHindi ? 'मोबाइल नंबर' : 'Phone Number'}
+                      {isHindi ? 'मोबाइल नंबर *' : 'Mobile Number *'}
                     </label>
                     <div className="relative">
                       <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="tel"
+                        required
                         value={libPhone}
                         onChange={(e) => setLibPhone(e.target.value)}
                         placeholder="+91 98765 43210"
@@ -668,6 +662,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                         className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs placeholder-slate-500 focus:outline-hidden focus:border-indigo-500"
                       />
                     </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    {isHindi ? 'पुस्तकालय का पूरा पता *' : 'Library Address *'}
+                  </label>
+                  <div className="relative">
+                    <MapPin className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      required
+                      value={libAddress}
+                      onChange={(e) => setLibAddress(e.target.value)}
+                      placeholder="e.g. 2nd Floor, Vidya Bhawan, Hazratganj"
+                      className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs placeholder-slate-500 focus:outline-hidden focus:border-indigo-500"
+                    />
                   </div>
                 </div>
 

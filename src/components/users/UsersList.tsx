@@ -46,7 +46,7 @@ export const UsersList: React.FC = () => {
           </p>
         </div>
 
-        {hasPermission('SUPER_ADMIN') && (
+        {hasPermission('OWNER') && (
           <button
             onClick={() => setIsAddUserOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold rounded-xl transition shadow-xs cursor-pointer active:scale-98"
@@ -103,7 +103,7 @@ export const UsersList: React.FC = () => {
                     <td className="py-3.5 px-4 font-mono text-slate-600">{u.email}</td>
 
                     <td className="py-3.5 px-4">
-                      {hasPermission('SUPER_ADMIN') && !isSelf ? (
+                      {hasPermission('OWNER') && !isSelf && u.role !== 'SUPER_ADMIN' ? (
                         <select
                           value={u.role}
                           onChange={(e) => updateUserRole(u.id, e.target.value as Role)}
@@ -111,12 +111,12 @@ export const UsersList: React.FC = () => {
                         >
                           <option value="ASSISTANT">Assistant</option>
                           <option value="LIBRARIAN">Librarian</option>
-                          <option value="SUPER_ADMIN">Super Admin</option>
+                          <option value="OWNER">Owner</option>
                         </select>
                       ) : (
                         <Badge
                           variant={
-                            u.role === 'SUPER_ADMIN'
+                            u.role === 'SUPER_ADMIN' || u.role === 'OWNER'
                               ? 'indigo'
                               : u.role === 'LIBRARIAN'
                               ? 'emerald'
@@ -137,7 +137,7 @@ export const UsersList: React.FC = () => {
                     </td>
 
                     <td className="py-3.5 px-4 text-right">
-                      {hasPermission('SUPER_ADMIN') && !isSelf && (
+                      {hasPermission('OWNER') && !isSelf && u.role !== 'SUPER_ADMIN' && (
                         <button
                           onClick={() => toggleUserStatus(u.id)}
                           className={`px-2.5 py-1 text-xs font-bold rounded-lg transition border cursor-pointer ${
@@ -174,7 +174,7 @@ export const UsersList: React.FC = () => {
                 <th className="py-3 px-4">System Operation / Module</th>
                 <th className="py-3 px-4 text-center">Assistant</th>
                 <th className="py-3 px-4 text-center">Librarian</th>
-                <th className="py-3 px-4 text-center">Super Admin</th>
+                <th className="py-3 px-4 text-center">Owner / Admin</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

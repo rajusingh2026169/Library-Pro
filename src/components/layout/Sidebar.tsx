@@ -16,22 +16,30 @@ import {
   Sparkles,
   Armchair,
   LogOut,
+  Clock,
+  CreditCard,
+  Crown,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
+import { useTenant } from '../../context/TenantContext';
 
 export type NavigationTab =
   | 'dashboard'
-  | 'reading_room'
   | 'books'
   | 'members'
+  | 'reading_room'
+  | 'seats'
+  | 'attendance'
+  | 'fines'
+  | 'payments'
   | 'circulation'
   | 'reservations'
-  | 'fines'
-  | 'reports'
   | 'users'
-  | 'settings'
-  | 'activity';
+  | 'reports'
+  | 'activity'
+  | 'subscription'
+  | 'settings';
 
 interface SidebarProps {
   activeTab: NavigationTab;
@@ -51,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setIsMobileOpen,
 }) => {
   const { metrics, hasPermission, settings, language } = useApp();
+  const { tenantAccess } = useTenant();
   const { logout } = useAuth();
 
   const isHindi = language === 'hi';
@@ -59,35 +68,64 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'dashboard' as NavigationTab,
       label: isHindi ? 'डैशबोर्ड (होम)' : 'Dashboard',
-      subtitle: isHindi ? 'कुल रिपोर्ट व स्टेटस' : 'System Overview',
+      subtitle: isHindi ? 'कुल रिपोर्ट व स्टेटस' : 'Library Overview',
       icon: LayoutDashboard,
       badge: null,
     },
     {
-      id: 'reading_room' as NavigationTab,
-      label: isHindi ? 'रीडिंग रूम (Study Hall)' : 'Reading Room',
-      subtitle: isHindi ? 'सीट, फीस व हाजिरी' : 'Seat Allocation & Desk',
-      icon: Armchair,
-      badge: 'Live',
-      badgeColor: 'bg-emerald-500 text-white',
-    },
-    {
       id: 'books' as NavigationTab,
-      label: isHindi ? 'किताबें (Books)' : 'Book Management',
-      subtitle: isHindi ? 'नई किताब जोड़ें / देखें' : 'Book Catalog & Stock',
+      label: isHindi ? 'किताबें (Books)' : 'Books',
+      subtitle: isHindi ? 'नई किताब जोड़ें / देखें' : 'Catalog & Stock',
       icon: BookOpen,
       badge: metrics.totalBooks.toString(),
     },
     {
       id: 'members' as NavigationTab,
-      label: isHindi ? 'छात्र व सदस्य (Members)' : 'Student / Member Management',
-      subtitle: isHindi ? 'छात्र प्रोफाइल व कार्ड' : 'Patron Directory',
+      label: isHindi ? 'छात्र व सदस्य (Students)' : 'Students',
+      subtitle: isHindi ? 'छात्र प्रोफाइल व कार्ड' : 'Member Directory',
       icon: Users,
       badge: metrics.activeMembers.toString(),
     },
     {
+      id: 'reading_room' as NavigationTab,
+      label: isHindi ? 'रीडिंग रूम (Study Hall)' : 'Reading Room',
+      subtitle: isHindi ? 'स्टडी हॉल प्रबंधन' : 'Study Hall Desk',
+      icon: Sparkles,
+      badge: 'Live',
+      badgeColor: 'bg-emerald-500 text-white',
+    },
+    {
+      id: 'seats' as NavigationTab,
+      label: isHindi ? 'सीट लेआउट (Seats)' : 'Seats',
+      subtitle: isHindi ? '100+ सीट आवंटन' : 'Seat Floor Plan',
+      icon: Armchair,
+      badge: null,
+    },
+    {
+      id: 'attendance' as NavigationTab,
+      label: isHindi ? 'हाजिरी (Attendance)' : 'Attendance',
+      subtitle: isHindi ? 'दैनिक चेक-इन/आउट' : 'Check-In & Logs',
+      icon: Clock,
+      badge: null,
+    },
+    {
+      id: 'fines' as NavigationTab,
+      label: isHindi ? 'फीस व जुर्माना (Fees)' : 'Fees',
+      subtitle: isHindi ? 'फीस व लेट जुर्माना' : 'Fee & Fine Ledger',
+      icon: Receipt,
+      badge: metrics.pendingFines > 0 ? `${settings.currencySymbol}${metrics.pendingFines.toFixed(0)}` : null,
+      badgeColor: 'bg-rose-100 text-rose-700',
+    },
+    {
+      id: 'payments' as NavigationTab,
+      label: isHindi ? 'भुगतान व रसीद (Payments)' : 'Payments',
+      subtitle: isHindi ? 'स्टडी हॉल पेमेंट लॉग' : 'Fee Receipts & History',
+      icon: CreditCard,
+      badge: null,
+    },
+    {
       id: 'circulation' as NavigationTab,
-      label: isHindi ? 'किताब देना / लेना (Issue & Return)' : 'Issue & Return System',
+      label: isHindi ? 'किताब देना / लेना (Issue/Return)' : 'Issue / Return',
       subtitle: isHindi ? 'किताब जारी या जमा करें' : 'Circulation Desk',
       icon: Repeat,
       badge: metrics.overdueLoans > 0 ? (isHindi ? `${metrics.overdueLoans} लेट` : `${metrics.overdueLoans} overdue`) : `${metrics.issuedBooks}`,
@@ -95,49 +133,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'reservations' as NavigationTab,
-      label: isHindi ? 'किताब बुकिंग (Book Holds)' : 'Book Reservations',
+      label: isHindi ? 'किताब बुकिंग (Holds)' : 'Reservations',
       subtitle: isHindi ? 'वेटिंग लिस्ट व रिज़र्वेशन' : 'Waitlist Queue',
       icon: BookmarkCheck,
       badge: metrics.activeReservations > 0 ? metrics.activeReservations.toString() : null,
       badgeColor: 'bg-amber-100 text-amber-800',
     },
     {
-      id: 'fines' as NavigationTab,
-      label: isHindi ? 'जुर्माना व रसीद (Fees)' : 'Fines & Receipts',
-      subtitle: isHindi ? 'लेट फीस जमा करें व रसीद' : 'Fee Collection',
-      icon: Receipt,
-      badge: metrics.pendingFines > 0 ? `${settings.currencySymbol}${metrics.pendingFines.toFixed(0)}` : null,
-      badgeColor: 'bg-rose-100 text-rose-700',
+      id: 'users' as NavigationTab,
+      label: isHindi ? 'स्टाफ (Staff)' : 'Staff',
+      subtitle: isHindi ? 'स्टाफ अकाउंट व रोल्स' : 'Staff & Roles',
+      icon: ShieldCheck,
+      badge: null,
+      requiresPermission: 'OWNER' as const,
     },
     {
       id: 'reports' as NavigationTab,
-      label: isHindi ? 'रिपोर्ट्स (Reports)' : 'Reports & Export',
+      label: isHindi ? 'रिपोर्ट्स (Reports)' : 'Reports',
       subtitle: isHindi ? 'डाउनलोड व प्रिंट' : 'Analytics & CSV',
       icon: BarChart3,
       badge: null,
     },
     {
-      id: 'users' as NavigationTab,
-      label: isHindi ? 'लाइब्रेरियन व स्टाफ (Staff)' : 'Staff & Roles',
-      subtitle: isHindi ? 'स्टाफ अकाउंट व रोल्स' : 'Admin & Librarians',
-      icon: ShieldCheck,
-      badge: null,
-      requiresPermission: 'SUPER_ADMIN' as const,
-    },
-    {
       id: 'activity' as NavigationTab,
-      label: isHindi ? 'गतिविधि रिकॉर्ड (History)' : 'Activity History',
-      subtitle: isHindi ? 'किसने क्या काम किया' : 'Audit Logs',
+      label: isHindi ? 'गतिविधि लॉग (History)' : 'Activity Logs',
+      subtitle: isHindi ? 'किसने क्या काम किया' : 'Audit Trail',
       icon: History,
       badge: null,
     },
     {
+      id: 'subscription' as NavigationTab,
+      label: isHindi ? 'सब्सक्रिप्शन (Plan)' : 'Subscription',
+      subtitle: isHindi ? 'प्लान, स्थिति व बिल' : 'Plan & Invoices',
+      icon: Crown,
+      badge: tenantAccess.isRestricted ? tenantAccess.subscriptionStatus.toUpperCase() : null,
+      badgeColor: tenantAccess.isRestricted ? 'bg-rose-500 text-white' : undefined,
+    },
+    {
       id: 'settings' as NavigationTab,
-      label: isHindi ? 'लाइब्रेरी सेटिंग्स (Settings)' : 'Library Settings',
+      label: isHindi ? 'लाइब्रेरी सेटिंग्स (Settings)' : 'Settings',
       subtitle: isHindi ? 'नियम, फीस व बैकअप' : 'Policies & Backup',
       icon: Settings,
       badge: null,
-      requiresPermission: 'LIBRARIAN' as const,
+      requiresPermission: 'OWNER' as const,
     },
   ];
 

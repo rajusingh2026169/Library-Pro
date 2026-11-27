@@ -8,8 +8,8 @@ import {
   ReadingRoomMetrics,
   ShiftType,
 } from '../types/readingRoom';
-import { writeBatch } from 'firebase/firestore';
 import {
+  auth,
   firestore,
   collection,
   doc,
@@ -18,6 +18,9 @@ import {
   updateDoc,
   deleteDoc,
   onSnapshot,
+  query,
+  where,
+  writeBatch,
   sanitizeForFirestore,
 } from '../services/firebase';
 import { useTenant } from './TenantContext';
@@ -162,7 +165,7 @@ const buildDefaultSeats = (libraryId: string, count: number = DEFAULT_SEAT_COUNT
   });
 
 export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const { currentLibraryId, currentLibrary, updateLibraryDetails } = useTenant();
+  const { currentLibraryId, currentLibrary, updateLibraryDetails, isSuperAdmin, tenantAccess } = useTenant();
 
   const [students, setStudents] = useState<RRStudent[]>([]);
   const [seats, setSeats] = useState<RRSeat[]>([]);
@@ -171,17 +174,28 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
   const [attendance, setAttendance] = useState<RRAttendance[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Initialize plans and 100+ seats if empty (or legacy <=30 unconfigured) in Firestore for this library tenant
+  const checkWriteAllowed = (restrictionKey: keyof typeof tenantAccess.restrictions): string | null => {
+    if (isSuperAdmin) return null;
+    if (!tenantAccess.isRestricted) return null;
+    if (tenantAccess.isSuspended || tenantAccess.isPending || tenantAccess.isCancelled || tenantAccess.restrictions[restrictionKey]) {
+      return tenantAccess.restrictionMessage || 'This operation is blocked by your current account or subscription status.';
+    }
+    return null;
+  };
+
+  // Initialize plans and 100+ seats if empty in Firestore for this library tenant
   useEffect(() => {
-    const libId = currentLibraryId || 'lib_main';
+    const libId = currentLibraryId;
+    if (!libId || !auth.currentUser) {
+      setIsLoading(false);
+      return;
+    }
     const initAndSyncFirestore = async () => {
       try {
-        // 1. Plans: ensure standard plans exist for this tenant
-        const plansSnap = await getDocs(collection(firestore, 'rr_plans'));
-        const tenantPlans = plansSnap.docs.filter(
-          (d) => (d.data().libraryId || 'lib_main') === libId
+        const plansSnap = await getDocs(
+          query(collection(firestore, 'rr_plans'), where('libraryId', '==', libId))
         );
-        if (tenantPlans.length === 0) {
+        if (plansSnap.empty) {
           const planBatch = writeBatch(firestore);
           for (const plan of DEFAULT_PLANS) {
             const tenantPlanId = libId === 'lib_main' ? plan.id : `${plan.id}_${libId}`;
@@ -193,16 +207,14 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
           await planBatch.commit();
         }
 
-        // 2. Seats: ensure 100+ seats exist for this tenant unless tenant already configured custom seat count
-        const seatsSnap = await getDocs(collection(firestore, 'rr_seats'));
-        const tenantSeatDocs = seatsSnap.docs.filter(
-          (d) => (d.data().libraryId || 'lib_main') === libId
+        const seatsSnap = await getDocs(
+          query(collection(firestore, 'rr_seats'), where('libraryId', '==', libId))
         );
         const alreadyConfigured =
           Boolean(currentLibrary?.seatCapacityConfigured) ||
           localStorage.getItem(`librarypro_seats_configured_${libId}`) === '1';
 
-        if (tenantSeatDocs.length === 0) {
+        if (seatsSnap.empty) {
           const defaultSeats = buildDefaultSeats(libId, DEFAULT_SEAT_COUNT);
           const seatBatch = writeBatch(firestore);
           for (const seat of defaultSeats) {
@@ -210,15 +222,14 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
           }
           await seatBatch.commit();
           localStorage.setItem(`librarypro_seats_configured_${libId}`, '1');
-        } else if (tenantSeatDocs.length <= 30 && !alreadyConfigured) {
-          // One-time seamless upgrade of legacy 15/30-seat tenant up to 120 seats without disturbing occupied desks
+        } else if (seatsSnap.docs.length <= 30 && !alreadyConfigured) {
           const existingNums = new Set<number>();
-          tenantSeatDocs.forEach((d) => {
+          seatsSnap.docs.forEach((d) => {
             const match = String(d.data().seatNumber || '').match(/\d+/);
             if (match) existingNums.add(parseInt(match[0], 10));
           });
-          let maxNum = existingNums.size > 0 ? Math.max(...Array.from(existingNums)) : tenantSeatDocs.length;
-          const needed = DEFAULT_SEAT_COUNT - tenantSeatDocs.length;
+          let maxNum = existingNums.size > 0 ? Math.max(...Array.from(existingNums)) : seatsSnap.docs.length;
+          const needed = DEFAULT_SEAT_COUNT - seatsSnap.docs.length;
           if (needed > 0) {
             const expandBatch = writeBatch(firestore);
             for (let i = 1; i <= needed; i++) {
@@ -256,19 +267,29 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       }
     };
 
-    initAndSyncFirestore();
+    void initAndSyncFirestore();
   }, [currentLibraryId]);
 
-  // Real-time synchronization listeners scoped to currentLibraryId
+  // Real-time synchronization listeners scoped strictly to currentLibraryId
   useEffect(() => {
-    const unsubStudents = onSnapshot(
-      collection(firestore, 'rr_students'),
-      (snap) => {
-        const loaded: RRStudent[] = snap.docs
-          .map((d) => ({ ...(d.data() as RRStudent), id: d.id }))
-          .filter((s) => (s.libraryId || 'lib_main') === currentLibraryId);
+    if (!currentLibraryId || !auth.currentUser) {
+      setStudents([]);
+      setSeats([]);
+      setPayments([]);
+      setAttendance([]);
+      return;
+    }
 
-        // Check expiration dates dynamically
+    const qStudents = query(collection(firestore, 'rr_students'), where('libraryId', '==', currentLibraryId));
+    const qSeats = query(collection(firestore, 'rr_seats'), where('libraryId', '==', currentLibraryId));
+    const qPlans = query(collection(firestore, 'rr_plans'), where('libraryId', '==', currentLibraryId));
+    const qPayments = query(collection(firestore, 'rr_payments'), where('libraryId', '==', currentLibraryId));
+    const qAttendance = query(collection(firestore, 'rr_attendance'), where('libraryId', '==', currentLibraryId));
+
+    const unsubStudents = onSnapshot(
+      qStudents,
+      (snap) => {
+        const loaded: RRStudent[] = snap.docs.map((d) => ({ ...(d.data() as RRStudent), id: d.id }));
         const today = new Date().toISOString().split('T')[0];
         const evaluated = loaded.map((s) => {
           if (s.status === 'active' && s.expiryDate < today) {
@@ -278,56 +299,46 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         });
         setStudents(evaluated);
       },
-      (err) => console.error('rr_students onSnapshot error:', err)
+      (err) => console.warn('rr_students onSnapshot warning:', err?.code || err?.message)
     );
 
     const unsubSeats = onSnapshot(
-      collection(firestore, 'rr_seats'),
+      qSeats,
       (snap) => {
-        const loaded: RRSeat[] = snap.docs
-          .map((d) => ({ ...(d.data() as RRSeat), id: d.id }))
-          .filter((s) => (s.libraryId || 'lib_main') === currentLibraryId);
-
-        // Sort seats by seatNumber naturally
+        const loaded: RRSeat[] = snap.docs.map((d) => ({ ...(d.data() as RRSeat), id: d.id }));
         loaded.sort((a, b) => a.seatNumber.localeCompare(b.seatNumber, undefined, { numeric: true }));
         setSeats(loaded);
       },
-      (err) => console.error('rr_seats onSnapshot error:', err)
+      (err) => console.warn('rr_seats onSnapshot warning:', err?.code || err?.message)
     );
 
     const unsubPlans = onSnapshot(
-      collection(firestore, 'rr_plans'),
+      qPlans,
       (snap) => {
-        const loaded: RRPlan[] = snap.docs
-          .map((d) => ({ ...(d.data() as RRPlan), id: d.id }))
-          .filter((p) => (p.libraryId || 'lib_main') === currentLibraryId);
+        const loaded: RRPlan[] = snap.docs.map((d) => ({ ...(d.data() as RRPlan), id: d.id }));
         setPlans(loaded);
       },
-      (err) => console.error('rr_plans onSnapshot error:', err)
+      (err) => console.warn('rr_plans onSnapshot warning:', err?.code || err?.message)
     );
 
     const unsubPayments = onSnapshot(
-      collection(firestore, 'rr_payments'),
+      qPayments,
       (snap) => {
-        const loaded: RRPayment[] = snap.docs
-          .map((d) => ({ ...(d.data() as RRPayment), id: d.id }))
-          .filter((p) => (p.libraryId || 'lib_main') === currentLibraryId);
+        const loaded: RRPayment[] = snap.docs.map((d) => ({ ...(d.data() as RRPayment), id: d.id }));
         loaded.sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime());
         setPayments(loaded);
       },
-      (err) => console.error('rr_payments onSnapshot error:', err)
+      (err) => console.warn('rr_payments onSnapshot warning:', err?.code || err?.message)
     );
 
     const unsubAttendance = onSnapshot(
-      collection(firestore, 'rr_attendance'),
+      qAttendance,
       (snap) => {
-        const loaded: RRAttendance[] = snap.docs
-          .map((d) => ({ ...(d.data() as RRAttendance), id: d.id }))
-          .filter((a) => (a.libraryId || 'lib_main') === currentLibraryId);
+        const loaded: RRAttendance[] = snap.docs.map((d) => ({ ...(d.data() as RRAttendance), id: d.id }));
         loaded.sort((a, b) => b.date.localeCompare(a.date));
         setAttendance(loaded);
       },
-      (err) => console.error('rr_attendance onSnapshot error:', err)
+      (err) => console.warn('rr_attendance onSnapshot warning:', err?.code || err?.message)
     );
 
     return () => {
@@ -399,7 +410,16 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 1. Register Student
   const registerStudent = async (data: RegisterStudentInput) => {
+    const blocked = checkWriteAllowed('blockStudentAdmissions');
+    if (blocked) return { success: false, error: blocked };
+    if (currentLibrary?.maxStudents && students.length >= currentLibrary.maxStudents) {
+      return {
+        success: false,
+        error: `Maximum student limit (${currentLibrary.maxStudents}) reached for your current SaaS plan.`,
+      };
+    }
     try {
+      const libId = currentLibraryId;
       const selectedPlan = plans.find((p) => p.id === data.planId) || plans[0];
       const duration = selectedPlan ? selectedPlan.durationDays : 30;
 
@@ -408,13 +428,11 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       expiry.setDate(expiry.getDate() + duration);
       const expiryDateStr = expiry.toISOString().split('T')[0];
 
-      // Auto generated code: RR-YYYY-XXX
       const year = new Date().getFullYear();
       const codeIndex = students.length + 1;
       const studentCode = `RR-${year}-${codeIndex.toString().padStart(3, '0')}`;
       const newStudentId = `stu_rr_${Date.now()}`;
 
-      // Seat checking
       let allottedSeat: RRSeat | undefined;
       if (data.allottedSeatId) {
         allottedSeat = seats.find((s) => s.id === data.allottedSeatId);
@@ -428,15 +446,12 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       const netPayable = Math.max(0, selectedPlan.fee - discount);
       const due = Math.max(0, netPayable - initialPaid);
 
-      const defaultAvatar =
-        data.photoUrl ||
-        `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80`;
-
       const newStudent: RRStudent = {
         id: newStudentId,
+        libraryId: libId,
         studentId: studentCode,
         name: data.name.trim(),
-        photoUrl: defaultAvatar,
+        photoUrl: data.photoUrl || '',
         mobile: data.mobile.trim(),
         email: data.email?.trim() || '',
         address: data.address.trim(),
@@ -460,10 +475,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         updatedAt: new Date().toISOString(),
       };
 
-      // 1. Save student to Firestore
-      await setDoc(doc(firestore, 'rr_students', newStudentId), newStudent);
+      await setDoc(doc(firestore, 'rr_students', newStudentId), sanitizeForFirestore(newStudent));
 
-      // 2. If seat allotted, mark seat occupied in Firestore
       if (allottedSeat) {
         const seatUpdate = {
           status: 'occupied' as const,
@@ -471,16 +484,16 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
           currentStudentName: newStudent.name,
           allottedAt: newStudent.joiningDate,
         };
-        await updateDoc(doc(firestore, 'rr_seats', allottedSeat.id), seatUpdate);
+        await updateDoc(doc(firestore, 'rr_seats', allottedSeat.id), sanitizeForFirestore(seatUpdate));
       }
 
-      // 3. If payment made, record payment and generate receipt
       let generatedReceipt: RRPayment | undefined;
       if (data.initialPayment && initialPaid > 0) {
         const receiptNo = generateNextReceiptNumber();
         const payId = `pay_rr_${Date.now()}`;
         generatedReceipt = {
           id: payId,
+          libraryId: libId,
           receiptNumber: receiptNo,
           studentId: newStudentId,
           studentCode: studentCode,
@@ -499,7 +512,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
           collectedBy: 'Library Desk',
           notes: 'Admission initial fee payment',
         };
-        await setDoc(doc(firestore, 'rr_payments', payId), generatedReceipt);
+        await setDoc(doc(firestore, 'rr_payments', payId), sanitizeForFirestore(generatedReceipt));
       }
 
       // Local optimistic update
@@ -591,6 +604,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 4. Allot Seat (Enforce strictly single student per seat)
   const allotSeat = async (seatId: string, studentId: string) => {
+    const blocked = checkWriteAllowed('blockSeatChanges');
+    if (blocked) return { success: false, error: blocked };
     try {
       const targetSeat = seats.find((s) => s.id === seatId);
       if (!targetSeat) return { success: false, error: 'Seat does not exist.' };
@@ -771,6 +786,8 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     targetCount: number,
     options?: { floor?: string; section?: string }
   ) => {
+    const blocked = checkWriteAllowed('blockSeatChanges');
+    if (blocked) return { success: false, error: blocked };
     try {
       const libId = currentLibraryId || 'lib_main';
       const cleanTarget = Math.floor(Number(targetCount));
@@ -929,7 +946,10 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     planId?: string;
     notes?: string;
   }) => {
+    const blocked = checkWriteAllowed('blockFeeCollection');
+    if (blocked) return { success: false, error: blocked };
     try {
+      const libId = currentLibraryId;
       const student = students.find((s) => s.id === params.studentId);
       if (!student) return { success: false, error: 'Student not found.' };
 
@@ -950,6 +970,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
       const receipt: RRPayment = {
         id: payId,
+        libraryId: libId,
         receiptNumber: receiptNo,
         studentId: student.id,
         studentCode: student.studentId,
@@ -969,7 +990,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         notes: params.notes || `Fee renewal for ${plan.name}`,
       };
 
-      await setDoc(doc(firestore, 'rr_payments', payId), receipt);
+      await setDoc(doc(firestore, 'rr_payments', payId), sanitizeForFirestore(receipt));
 
       // Update student record
       const studentUpdate = {
@@ -982,7 +1003,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         planType: plan.planType,
         updatedAt: new Date().toISOString(),
       };
-      await updateDoc(doc(firestore, 'rr_students', student.id), studentUpdate);
+      await updateDoc(doc(firestore, 'rr_students', student.id), sanitizeForFirestore(studentUpdate));
 
       setPayments((prev) => [receipt, ...prev]);
       setStudents((prev) =>
@@ -998,7 +1019,10 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   // 11. Attendance: Check In
   const checkInStudent = async (studentId: string) => {
+    const blocked = checkWriteAllowed('blockStudentAdmissions');
+    if (blocked) return { success: false, error: blocked };
     try {
+      const libId = currentLibraryId;
       const student = students.find((s) => s.id === studentId);
       if (!student) return { success: false, error: 'Student not found.' };
 
@@ -1015,7 +1039,6 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         if (!existing.checkOutTime) {
           return { success: false, error: `${student.name} is already checked in at ${existing.checkInTime}!` };
         }
-        // Re-check in on same day
         const updated = { ...existing, checkOutTime: null, checkInTime: nowTimeStr };
         await updateDoc(doc(firestore, 'rr_attendance', existing.id), updated);
         setAttendance((prev) => prev.map((a) => (a.id === existing.id ? { ...a, checkOutTime: undefined, checkInTime: nowTimeStr } : a)));
@@ -1025,6 +1048,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       const attId = `att_rr_${Date.now()}`;
       const record: RRAttendance = {
         id: attId,
+        libraryId: libId,
         studentId: student.id,
         studentCode: student.studentId,
         studentName: student.name,
@@ -1035,7 +1059,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         shift: student.shift,
       };
 
-      await setDoc(doc(firestore, 'rr_attendance', attId), record);
+      await setDoc(doc(firestore, 'rr_attendance', attId), sanitizeForFirestore(record));
       setAttendance((prev) => [record, ...prev]);
       return { success: true };
     } catch (err: any) {

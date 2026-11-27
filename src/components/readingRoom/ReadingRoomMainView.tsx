@@ -27,12 +27,22 @@ import { RRStudent, RRPayment } from '../../types/readingRoom';
 
 export type ReadingRoomTab = 'seats' | 'students' | 'attendance' | 'reports';
 
-export const ReadingRoomMainView: React.FC = () => {
-  const { metrics, students, seats } = useReadingRoom();
-  const { settings, language } = useApp();
+interface ReadingRoomMainViewProps {
+  initialTab?: ReadingRoomTab;
+}
+
+export const ReadingRoomMainView: React.FC<ReadingRoomMainViewProps> = ({ initialTab = 'seats' }) => {
+  const { metrics } = useReadingRoom();
+  const { language } = useApp();
   const isHindi = language === 'hi';
 
-  const [activeSubTab, setActiveSubTab] = useState<ReadingRoomTab>('seats');
+  const [activeSubTab, setActiveSubTab] = useState<ReadingRoomTab>(initialTab);
+
+  React.useEffect(() => {
+    if (initialTab) {
+      setActiveSubTab(initialTab);
+    }
+  }, [initialTab]);
 
   // Modals state
   const [isAdmissionOpen, setIsAdmissionOpen] = useState(false);

@@ -299,7 +299,7 @@ export const SettingsView: React.FC = () => {
         </div>
 
         {/* Save button */}
-        {hasPermission('SUPER_ADMIN') && (
+        {hasPermission('OWNER') && (
           <div className="flex justify-end">
             <button
               type="submit"

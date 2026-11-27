@@ -69,7 +69,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setExpiryDate(expiry.toISOString().split('T')[0]);
 
       setMaxLoansAllowed(3);
-      setPhotoUrl('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80');
+      setPhotoUrl('');
       setNotes('');
     }
     setErrors({});

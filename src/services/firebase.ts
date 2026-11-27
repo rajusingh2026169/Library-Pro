@@ -1,11 +1,11 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { initializeApp, getApps, getApp, deleteApp } from 'firebase/app';
+import { getAuth, createUserWithEmailAndPassword, updateProfile, signOut as firebaseSignOut } from 'firebase/auth';
+import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-// Initialize Firebase app using configuration from firebase-applet-config.json
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+// Initialize primary Firebase app using configuration from firebase-applet-config.json
+const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
 // Initialize services with the provisioned firestoreDatabaseId
 export const auth = getAuth(app);
@@ -30,7 +30,106 @@ export {
   where,
   orderBy,
   limit,
+  writeBatch,
 } from 'firebase/firestore';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error:', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+// Startup Firestore connectivity check
+async function testFirestoreBootConnection() {
+  try {
+    await getDocFromServer(doc(firestore, 'system_test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Firestore offline — check Firebase configuration.');
+    }
+  }
+}
+void testFirestoreBootConnection();
+
+/**
+ * Provision a Firebase Auth Email/Password user via an isolated secondary Firebase App
+ * so the currently signed-in Super Admin or Library Owner stays logged in.
+ */
+export async function provisionFirebaseAuthUser(
+  email: string,
+  password: string,
+  displayName: string
+): Promise<{ uid?: string; alreadyExists?: boolean; error?: string }> {
+  const secondaryName = `Provisioner_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, email.trim().toLowerCase(), password);
+    if (displayName && cred.user) {
+      await updateProfile(cred.user, { displayName: displayName.trim() });
+    }
+    const uid = cred.user.uid;
+    await firebaseSignOut(secondaryAuth);
+    return { uid };
+  } catch (err: any) {
+    if (err?.code === 'auth/email-already-in-use') {
+      return { alreadyExists: true };
+    }
+    return { error: err?.message || 'Failed to create Firebase Auth account' };
+  } finally {
+    try {
+      await deleteApp(secondaryApp);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+}
 
 // Export helper to strip undefined values so setDoc/updateDoc never fails on Firestore
 export function sanitizeForFirestore<T extends Record<string, any>>(obj: T): T {

@@ -166,7 +166,7 @@ export interface LibrarySettings {
   autoSendEmailAlerts: boolean;
 }
 
-export type ActivityAction = 
+export type ActivityAction =
   | 'BOOK_CREATED'
   | 'BOOK_UPDATED'
   | 'BOOK_ARCHIVED'
@@ -184,16 +184,43 @@ export type ActivityAction =
   | 'USER_UPDATED'
   | 'SETTINGS_UPDATED'
   | 'DATA_EXPORTED'
-  | 'DATA_RESTORED';
+  | 'DATA_RESTORED'
+  | 'LIBRARY_REGISTERED'
+  | 'LIBRARY_UPDATED'
+  | 'LIBRARY_ACTIVATED'
+  | 'LIBRARY_SUSPENDED'
+  | 'LIBRARY_REACTIVATED'
+  | 'LIBRARY_DELETED'
+  | 'LIBRARY_EXPORTED'
+  | 'PLAN_CREATED'
+  | 'PLAN_UPDATED'
+  | 'SUBSCRIPTION_ASSIGNED'
+  | 'SUBSCRIPTION_RENEWED'
+  | 'SUBSCRIPTION_UPGRADED'
+  | 'SUBSCRIPTION_CANCELLED'
+  | 'SUBSCRIPTION_PAYMENT_RECORDED';
 
 export interface ActivityLog {
   id: string;
   libraryId: string;
+  scope?: 'TENANT' | 'PLATFORM';
   userId: string;
   userName: string;
   userRole: Role;
   action: ActivityAction;
-  entityType: 'BOOK' | 'MEMBER' | 'LOAN' | 'RESERVATION' | 'FINE' | 'USER' | 'SETTINGS' | 'SYSTEM';
+  entityType:
+    | 'BOOK'
+    | 'MEMBER'
+    | 'LOAN'
+    | 'RESERVATION'
+    | 'FINE'
+    | 'USER'
+    | 'SETTINGS'
+    | 'SYSTEM'
+    | 'LIBRARY'
+    | 'SUBSCRIPTION'
+    | 'PLAN'
+    | 'PAYMENT';
   entityId: string;
   description: string;
   timestamp: string;
@@ -215,6 +242,98 @@ export interface DashboardMetrics {
 
 export type LibraryStatus = 'active' | 'suspended' | 'pending';
 export type LibraryPlan = 'starter' | 'pro' | 'enterprise';
+export type SubscriptionStatus = 'pending' | 'active' | 'expired' | 'cancelled';
+export type BillingCycle = 'monthly' | 'quarterly' | 'half_yearly' | 'yearly' | 'custom';
+
+export interface AccessRestrictions {
+  allowReadOnly: boolean;
+  blockBookIssues: boolean;
+  blockStudentAdmissions: boolean;
+  blockSeatChanges: boolean;
+  blockFeeCollection: boolean;
+  blockStaffChanges: boolean;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  name: string;
+  billingCycle: BillingCycle;
+  price: number;
+  durationDays: number;
+  features: string[];
+  maxStaff: number;
+  maxStudents: number;
+  maxSeats: number;
+  maxBooks: number;
+  tierKey?: LibraryPlan;
+  status: 'active' | 'inactive';
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LibrarySubscription {
+  id: string;
+  libraryId: string;
+  libraryName: string;
+  libraryCode: string;
+  planId: string;
+  planName: string;
+  billingCycle: BillingCycle;
+  price: number;
+  status: SubscriptionStatus;
+  paymentStatus: 'paid' | 'pending' | 'overdue' | 'cancelled';
+  startDate: string; // YYYY-MM-DD
+  expiryDate: string; // YYYY-MM-DD
+  autoRenew: boolean;
+  cancelledAt?: string;
+  cancelReason?: string;
+  restrictions?: AccessRestrictions;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscriptionPayment {
+  id: string;
+  invoiceNumber: string;
+  receiptNumber: string;
+  subscriptionId: string;
+  libraryId: string;
+  libraryName: string;
+  libraryCode: string;
+  ownerName: string;
+  ownerEmail: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  currency: string;
+  currencySymbol: string;
+  paymentMethod: PaymentMethod;
+  paymentStatus: 'paid' | 'pending' | 'failed' | 'refunded';
+  paymentDate: string; // YYYY-MM-DD
+  periodStart: string;
+  periodEnd: string;
+  recordedBy: string;
+  transactionReference?: string;
+  paymentGateway?: 'MANUAL' | 'RAZORPAY' | 'STRIPE' | 'CASHFREE';
+  gatewayOrderId?: string;
+  gatewayPaymentId?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface PlatformSaaSConfig {
+  id: string;
+  defaultExpiredRestrictions: AccessRestrictions;
+  expiryReminderDaysBefore: number;
+  allowSelfServeActivation: boolean;
+  supportEmail: string;
+  supportPhone: string;
+  companyName: string;
+  companyAddress: string;
+  gstNumber?: string;
+  updatedAt: string;
+}
 
 export interface LibraryTenant {
   id: string; // unique libraryId e.g. "lib_main"
@@ -222,15 +341,25 @@ export interface LibraryTenant {
   code: string;
   ownerName: string;
   ownerEmail: string;
+  ownerUid?: string;
   phone: string;
   address?: string;
   city?: string;
   state?: string;
   plan: LibraryPlan;
   status: LibraryStatus;
+  subscriptionId?: string;
+  planId?: string;
+  planName?: string;
+  subscriptionStatus?: SubscriptionStatus;
+  subscriptionStartDate?: string;
+  subscriptionExpiryDate?: string;
   maxSeats: number;
   maxBooks: number;
+  maxStaff?: number;
+  maxStudents?: number;
   seatCapacityConfigured?: boolean;
+  lastActivityAt?: string;
   createdAt: string;
   updatedAt: string;
   suspendedReason?: string;
@@ -241,6 +370,11 @@ export interface SuperAdminStats {
   totalLibraries: number;
   activeLibraries: number;
   suspendedLibraries: number;
+  pendingLibraries: number;
+  expiredSubscriptions: number;
+  totalSubscribers: number;
+  monthlySubscriptionRevenue: number;
+  totalSubscriptionRevenue: number;
   totalBooksAcrossTenants: number;
   totalStudentsAcrossTenants: number;
   totalSeatsAcrossTenants: number;
@@ -248,3 +382,4 @@ export interface SuperAdminStats {
 }
 
 export * from './readingRoom';
+
