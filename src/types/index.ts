@@ -169,6 +169,9 @@ export interface LibrarySettings {
   studentGstRate?: number;
   studentGstInclusive?: boolean;
   studentGstNumber?: string;
+  // Per-library Direct UPI payment details (saved by Library Owner)
+  upiId?: string;
+  upiPayeeName?: string;
 }
 
 export type ActivityAction =

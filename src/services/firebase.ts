@@ -31,6 +31,7 @@ export {
   orderBy,
   limit,
   writeBatch,
+  runTransaction,
 } from 'firebase/firestore';
 
 export enum OperationType {

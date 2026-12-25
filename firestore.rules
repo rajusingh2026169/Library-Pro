@@ -644,7 +644,7 @@ service cloud.firestore {
           request.resource.data.authUid == request.auth.uid &&
           request.resource.data.studentDocId == getStudentPortalData().studentDocId &&
           request.resource.data.status == 'pending' &&
-          request.resource.data.requestType in ['renewal', 'contact_update']
+          request.resource.data.requestType in ['renewal', 'contact_update', 'leave_request', 'complaint']
         )
       );
       allow update: if isValidId(requestId) && (
@@ -685,6 +685,83 @@ service cloud.firestore {
       allow get: if isValidId(libraryId) && (isSuperAdmin() || isLibraryStaff(libraryId));
       allow list: if isSuperAdmin() || (isSignedIn() && isLibraryStaff(resource.data.libraryId));
       allow create, update, delete: if isValidId(libraryId) && isSuperAdmin();
+    }
+
+    // ---- 28. Student Direct UPI Payment Submissions (Pending Verification Workflow) ----
+    function isValidStudentUpiCreate(data) {
+      return data.keys().hasAll([
+          'id', 'libraryId', 'studentDocId', 'studentCode', 'studentName',
+          'authUid', 'planId', 'planName', 'amount', 'libraryUpiId',
+          'libraryPayeeName', 'paymentReference', 'appChoice', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'libraryId', 'studentDocId', 'studentCode', 'studentName',
+          'authUid', 'planId', 'planName', 'amount', 'libraryUpiId',
+          'libraryPayeeName', 'paymentReference', 'transactionId', 'appChoice',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.authUid == request.auth.uid &&
+        data.amount is number &&
+        data.amount > 0 &&
+        data.amount <= 1000000 &&
+        data.libraryUpiId is string &&
+        data.libraryUpiId.size() >= 5 &&
+        data.libraryUpiId.size() <= 160 &&
+        data.libraryUpiId.matches('^[a-zA-Z0-9._\\-]+@[a-zA-Z]+$') &&
+        data.libraryPayeeName is string &&
+        data.libraryPayeeName.size() <= 100 &&
+        data.paymentReference is string &&
+        data.paymentReference.size() >= 6 &&
+        data.paymentReference.size() <= 64 &&
+        (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 64)) &&
+        data.appChoice in ['any', 'gpay', 'phonepe', 'paytm'] &&
+        data.status == 'pending_verification';
+    }
+
+    match /student_upi_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isSuperAdmin() ||
+        isLibraryStaff(resource.data.libraryId) ||
+        isSelf(resource.data.authUid)
+      );
+      allow list: if isSuperAdmin() || (
+        isSignedIn() && (
+          isLibraryStaff(resource.data.libraryId) ||
+          resource.data.authUid == request.auth.uid
+        )
+      );
+      allow create: if isValidId(paymentId) && (
+        isSuperAdmin() || (
+          isValidStudentUpiCreate(request.resource.data) &&
+          request.resource.data.id == paymentId &&
+          isActiveStudentOfLibrary(request.resource.data.libraryId) &&
+          request.resource.data.studentDocId == getStudentPortalData().studentDocId &&
+          exists(/databases/$(database)/documents/settings/$('settings_' + request.resource.data.libraryId)) &&
+          get(/databases/$(database)/documents/settings/$('settings_' + request.resource.data.libraryId)).data.upiId is string &&
+          get(/databases/$(database)/documents/settings/$('settings_' + request.resource.data.libraryId)).data.upiId.lower() == request.resource.data.libraryUpiId.lower()
+        )
+      );
+      allow update: if isValidId(paymentId) && (
+        isSuperAdmin() || (
+          isLibraryStaff(resource.data.libraryId) &&
+          isLibraryAccountActive(resource.data.libraryId) &&
+          request.resource.data.libraryId == resource.data.libraryId &&
+          request.resource.data.studentDocId == resource.data.studentDocId &&
+          request.resource.data.authUid == resource.data.authUid &&
+          request.resource.data.amount == resource.data.amount &&
+          request.resource.data.libraryUpiId == resource.data.libraryUpiId &&
+          request.resource.data.paymentReference == resource.data.paymentReference &&
+          request.resource.data.status in ['pending_verification', 'verified', 'rejected']
+        ) || (
+          isSelf(resource.data.authUid) &&
+          isActiveStudentOfLibrary(resource.data.libraryId) &&
+          resource.data.status == 'pending_verification' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['transactionId', 'updatedAt']) &&
+          (!('transactionId' in request.resource.data) || (request.resource.data.transactionId is string && request.resource.data.transactionId.size() <= 64))
+        )
+      );
+      allow delete: if isValidId(paymentId) && isSuperAdmin();
     }
 
     // ---- Default Deny ----

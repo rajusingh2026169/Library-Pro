@@ -15,9 +15,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { LibrarySettings } from '../../types';
+import { isValidUpiId } from '../../lib/upi';
 
 export const SettingsView: React.FC = () => {
-  const { settings, updateSettings, exportBackupData, importBackupData, hasPermission } = useApp();
+  const { settings, updateSettings, exportBackupData, importBackupData, hasPermission, addToast } = useApp();
 
   const [form, setForm] = useState<LibrarySettings>({ ...settings });
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -32,7 +33,20 @@ export const SettingsView: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings(form);
+    const cleanedUpi = (form.upiId || '').trim();
+    if (cleanedUpi && !isValidUpiId(cleanedUpi)) {
+      addToast({
+        type: 'error',
+        title: 'Invalid UPI ID',
+        message: 'Enter a valid UPI ID such as yourlibrary@okaxis or 9876543210@ybl.',
+      });
+      return;
+    }
+    updateSettings({
+      ...form,
+      upiId: cleanedUpi.toLowerCase(),
+      upiPayeeName: (form.upiPayeeName || '').trim(),
+    });
   };
 
   const handleDownloadBackup = () => {
@@ -294,6 +308,38 @@ export const SettingsView: React.FC = () => {
                 onChange={(e) => handleChange('receiptFooter', e.target.value)}
                 className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:border-indigo-500"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                Library UPI ID (for Student Pay Now)
+              </label>
+              <input
+                type="text"
+                value={form.upiId || ''}
+                onChange={(e) => handleChange('upiId', e.target.value)}
+                placeholder="e.g. mylibrary@okaxis"
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:border-indigo-500 font-mono"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Students of this library only will pay pending fees directly to this UPI ID.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                UPI Payee / Business Name
+              </label>
+              <input
+                type="text"
+                value={form.upiPayeeName || ''}
+                onChange={(e) => handleChange('upiPayeeName', e.target.value)}
+                placeholder={form.libraryName || 'Your Library Name'}
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:border-indigo-500"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Shown in Google Pay, PhonePe &amp; Paytm when paying fees.
+              </p>
             </div>
           </div>
         </div>

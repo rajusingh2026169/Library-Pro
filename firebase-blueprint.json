@@ -235,7 +235,9 @@
         "libraryId": { "type": "string" },
         "libraryName": { "type": "string" },
         "currency": { "type": "string" },
-        "currencySymbol": { "type": "string" }
+        "currencySymbol": { "type": "string" },
+        "upiId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9._-]+@[a-zA-Z]+$" },
+        "upiPayeeName": { "type": "string", "maxLength": 100 }
       },
       "required": ["id", "libraryId", "libraryName"]
     },
@@ -423,12 +425,43 @@
         "studentCode": { "type": "string" },
         "studentName": { "type": "string" },
         "authUid": { "type": "string" },
-        "requestType": { "type": "string", "enum": ["renewal", "contact_update"] },
+        "requestType": { "type": "string", "enum": ["renewal", "contact_update", "leave_request", "complaint"] },
+        "leaveFrom": { "type": "string" },
+        "leaveTo": { "type": "string" },
+        "feedbackCategory": { "type": "string", "enum": ["complaint", "suggestion"] },
+        "subject": { "type": "string", "maxLength": 160 },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "libraryId", "studentDocId", "authUid", "requestType", "status", "createdAt"]
+    },
+    "StudentUpiPayment": {
+      "title": "StudentUpiPayment",
+      "description": "Direct UPI payment submissions initiated by students awaiting Library Owner verification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "studentDocId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "studentName": { "type": "string" },
+        "authUid": { "type": "string" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "amount": { "type": "number" },
+        "libraryUpiId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9._-]+@[a-zA-Z]+$" },
+        "libraryPayeeName": { "type": "string", "maxLength": 100 },
+        "paymentReference": { "type": "string", "maxLength": 64 },
+        "transactionId": { "type": "string", "maxLength": 64 },
+        "appChoice": { "type": "string", "enum": ["any", "gpay", "phonepe", "paytm"] },
+        "status": { "type": "string", "enum": ["pending_verification", "verified", "rejected"] },
+        "receiptNumber": { "type": "string" },
+        "linkedPaymentId": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "libraryId", "studentDocId", "authUid", "amount", "libraryUpiId", "paymentReference", "status", "createdAt", "updatedAt"]
     },
     "DataTransferLog": {
       "title": "DataTransferLog",
@@ -589,6 +622,10 @@
         "required": ["id", "libraryId", "enabled"]
       },
       "description": "Per-library WhatsApp enablement, monthly quota limits, and pricing managed by Super Admin"
+    },
+    "/student_upi_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/StudentUpiPayment" },
+      "description": "Tenant-isolated student direct UPI payment submissions pending owner/staff verification"
     }
   }
 }

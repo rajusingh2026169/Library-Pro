@@ -158,7 +158,11 @@ export interface StudentPortalSettings {
   updatedAt: string;
 }
 
-export type StudentRequestType = 'renewal' | 'contact_update';
+export type StudentRequestType =
+  | 'renewal'
+  | 'contact_update'
+  | 'leave_request'
+  | 'complaint';
 export type StudentRequestStatus = 'pending' | 'approved' | 'rejected';
 
 export interface StudentPortalRequest {
@@ -177,11 +181,47 @@ export interface StudentPortalRequest {
     address?: string;
     emergencyContact?: string;
   };
+  leaveFrom?: string;
+  leaveTo?: string;
+  feedbackCategory?: 'complaint' | 'suggestion';
+  subject?: string;
   notes?: string;
   status: StudentRequestStatus;
   reviewNote?: string;
   reviewedBy?: string;
   reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StudentUpiPaymentStatus =
+  | 'pending_verification'
+  | 'verified'
+  | 'rejected';
+
+export type UpiAppChoice = 'any' | 'gpay' | 'phonepe' | 'paytm';
+
+export interface StudentUpiPayment {
+  id: string;
+  libraryId: string;
+  studentDocId: string;
+  studentCode: string;
+  studentName: string;
+  authUid: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  libraryUpiId: string;
+  libraryPayeeName: string;
+  paymentReference: string;
+  transactionId?: string;
+  appChoice: UpiAppChoice;
+  status: StudentUpiPaymentStatus;
+  receiptNumber?: string;
+  linkedPaymentId?: string;
+  reviewNote?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
