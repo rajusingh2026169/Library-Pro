@@ -262,7 +262,12 @@
         "libraryId": { "type": "string" },
         "studentId": { "type": "string" },
         "name": { "type": "string" },
-        "status": { "type": "string" }
+        "status": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "whatsappConsent": { "type": "boolean" },
+        "whatsappConsentStatus": { "type": "string" },
+        "whatsappConsentAt": { "type": "string" },
+        "whatsappConsentWithdrawnAt": { "type": "string" }
       },
       "required": ["id", "libraryId", "studentId", "name", "status"]
     },
@@ -335,6 +340,114 @@
         "status": { "type": "string" }
       },
       "required": ["id", "libraryId", "studentId", "date", "status"]
+    },
+    "WhatsAppSettings": {
+      "title": "WhatsAppSettings",
+      "description": "Non-sensitive WhatsApp Business Cloud API configuration, reminder schedule, and templates per library (secrets kept strictly on backend)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "isConfigured": { "type": "boolean" },
+        "apiVersion": { "type": "string" },
+        "connectionStatus": { "type": "string", "enum": ["not_configured", "configured", "connected", "error"] },
+        "schedule": { "type": "object" },
+        "templates": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "libraryId", "enabled", "updatedAt"]
+    },
+    "WhatsAppLog": {
+      "title": "WhatsAppLog",
+      "description": "WhatsApp notification delivery report and duplicate-prevention log per library",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "mobile": { "type": "string" },
+        "eventType": { "type": "string" },
+        "eventKey": { "type": "string" },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "status": { "type": "string", "enum": ["sent", "failed", "pending", "skipped"] },
+        "deliveryStatus": { "type": "string", "enum": ["sent", "delivered", "read", "failed", "pending"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "libraryId", "mobile", "eventType", "eventKey", "status", "createdAt"]
+    },
+    "StudentPortalAccount": {
+      "title": "StudentPortalAccount",
+      "description": "Links a Firebase Auth UID to a single library and student record for self-service portal access",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "authUid": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "studentDocId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "studentName": { "type": "string" },
+        "email": { "type": "string" },
+        "mobile": { "type": "string" },
+        "portalEnabled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "authUid", "libraryId", "studentDocId", "studentCode", "portalEnabled", "status"]
+    },
+    "StudentPortalSettings": {
+      "title": "StudentPortalSettings",
+      "description": "Library-level Student Self-Service Portal toggles and default permissions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "portalEnabled": { "type": "boolean" },
+        "allowContactEditRequests": { "type": "boolean" },
+        "allowRenewalRequests": { "type": "boolean" },
+        "allowIdCardDownload": { "type": "boolean" },
+        "allowReceiptPrint": { "type": "boolean" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "libraryId", "portalEnabled", "updatedAt"]
+    },
+    "StudentPortalRequest": {
+      "title": "StudentPortalRequest",
+      "description": "Student renewal and contact update requests awaiting Library Owner approval",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "studentDocId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "studentName": { "type": "string" },
+        "authUid": { "type": "string" },
+        "requestType": { "type": "string", "enum": ["renewal", "contact_update"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "libraryId", "studentDocId", "authUid", "requestType", "status", "createdAt"]
+    },
+    "DataTransferLog": {
+      "title": "DataTransferLog",
+      "description": "Excel/CSV/PDF import and export audit trail partitioned by libraryId",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "type": { "type": "string", "enum": ["import", "export"] },
+        "entity": { "type": "string" },
+        "format": { "type": "string", "enum": ["xlsx", "csv", "pdf"] },
+        "fileName": { "type": "string" },
+        "totalRows": { "type": "number" },
+        "successCount": { "type": "number" },
+        "skippedCount": { "type": "number" },
+        "failedCount": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "libraryId", "type", "entity", "format", "fileName", "createdAt"]
     }
   },
   "firestore": {
@@ -421,6 +534,61 @@
     "/rr_attendance/{attendanceId}": {
       "schema": { "$ref": "#/entities/RRAttendance" },
       "description": "Tenant-isolated reading room attendance"
+    },
+    "/whatsapp_settings/{libraryId}": {
+      "schema": { "$ref": "#/entities/WhatsAppSettings" },
+      "description": "Non-sensitive WhatsApp reminder schedules and templates per library"
+    },
+    "/whatsapp_logs/{logId}": {
+      "schema": { "$ref": "#/entities/WhatsAppLog" },
+      "description": "WhatsApp notification delivery logs per library"
+    },
+    "/student_portal_accounts/{authUid}": {
+      "schema": { "$ref": "#/entities/StudentPortalAccount" },
+      "description": "Student self-service login accounts linked to a single library and student"
+    },
+    "/student_portal_settings/{libraryId}": {
+      "schema": { "$ref": "#/entities/StudentPortalSettings" },
+      "description": "Library-level Student Portal toggles and permissions"
+    },
+    "/student_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/StudentPortalRequest" },
+      "description": "Student renewal and contact-update approval requests"
+    },
+    "/data_transfer_logs/{logId}": {
+      "schema": { "$ref": "#/entities/DataTransferLog" },
+      "description": "Tenant-isolated Excel/CSV/PDF import and export audit trail"
+    },
+    "/platform_whatsapp_config/{configId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "isConfigured": { "type": "boolean" },
+          "connectionStatus": { "type": "string" },
+          "defaultMonthlyLimit": { "type": "number" },
+          "defaultPricePerMessage": { "type": "number" },
+          "updatedAt": { "type": "string" }
+        },
+        "required": ["id", "enabled"]
+      },
+      "description": "Centralized Super Admin non-sensitive WhatsApp platform config and approved templates (API secrets stay strictly on backend)"
+    },
+    "/whatsapp_library_limits/{libraryId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "libraryId": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "monthlyLimit": { "type": "number" },
+          "pricePerMessage": { "type": "number" },
+          "updatedAt": { "type": "string" }
+        },
+        "required": ["id", "libraryId", "enabled"]
+      },
+      "description": "Per-library WhatsApp enablement, monthly quota limits, and pricing managed by Super Admin"
     }
   }
 }

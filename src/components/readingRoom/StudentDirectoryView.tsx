@@ -15,10 +15,12 @@ import {
   CheckCircle2,
   XCircle,
   Filter,
+  MessageSquare,
 } from 'lucide-react';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import { useApp } from '../../context/AppContext';
 import { RRStudent } from '../../types/readingRoom';
+import { COUNTRY_CODES, formatStoredMobile } from '../../lib/phone';
 
 interface StudentDirectoryViewProps {
   onOpenAdmission: () => void;
@@ -90,14 +92,22 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingStudent) return;
+    const nowIso = new Date().toISOString();
+    const consentChanged = editingStudent.whatsappConsent;
     const res = await updateStudent(editingStudent.id, {
       name: editingStudent.name,
       mobile: editingStudent.mobile,
+      countryCode: editingStudent.countryCode || '+91',
       email: editingStudent.email,
       address: editingStudent.address,
       shift: editingStudent.shift,
       emergencyContact: editingStudent.emergencyContact,
       notes: editingStudent.notes,
+      whatsappConsent: Boolean(consentChanged),
+      whatsappConsentStatus: consentChanged ? 'granted' : 'withdrawn',
+      ...(consentChanged
+        ? { whatsappConsentAt: editingStudent.whatsappConsentAt || nowIso, whatsappConsentSource: 'owner_update' as const }
+        : { whatsappConsentWithdrawnAt: nowIso }),
     });
     if (res.success) {
       addToast({ type: 'success', title: 'Student Updated', message: 'Profile details saved.' });
@@ -284,11 +294,27 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
                       <td className="py-3 px-4">
                         <div className="space-y-0.5">
                           <span className="flex items-center gap-1 font-mono font-medium text-slate-800">
-                            <Phone className="w-3 h-3 text-slate-400" /> +91 {student.mobile}
+                            <Phone className="w-3 h-3 text-slate-400" /> {formatStoredMobile(student.mobile, student.countryCode)}
                           </span>
                           <span className="text-[10px] text-slate-500 capitalize flex items-center gap-1">
                             <Clock className="w-3 h-3 text-slate-400" />
                             {student.shift.replace('_', ' ')}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                              student.whatsappConsent && student.whatsappConsentStatus !== 'withdrawn'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : student.whatsappConsentStatus === 'withdrawn'
+                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            <MessageSquare className="w-2.5 h-2.5" />
+                            {student.whatsappConsent && student.whatsappConsentStatus !== 'withdrawn'
+                              ? 'WA Consent'
+                              : student.whatsappConsentStatus === 'withdrawn'
+                              ? 'WA Withdrawn'
+                              : 'No WA Consent'}
                           </span>
                         </div>
                       </td>
@@ -467,15 +493,50 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Mobile</label>
-                <input
-                  type="tel"
-                  required
-                  value={editingStudent.mobile}
-                  onChange={(e) => setEditingStudent({ ...editingStudent, mobile: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono"
-                />
+                <label className="block font-semibold text-slate-700 mb-1">Mobile Number (Update if incorrect)</label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={editingStudent.countryCode || '+91'}
+                    onChange={(e) =>
+                      setEditingStudent({ ...editingStudent, countryCode: e.target.value })
+                    }
+                    className="w-24 px-2 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-slate-50 shrink-0"
+                  >
+                    {COUNTRY_CODES.map((cc) => (
+                      <option key={cc.code} value={cc.code}>
+                        {cc.iso} {cc.code}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="tel"
+                    required
+                    value={editingStudent.mobile}
+                    onChange={(e) =>
+                      setEditingStudent({ ...editingStudent, mobile: e.target.value.replace(/\D/g, '') })
+                    }
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 font-mono"
+                  />
+                </div>
               </div>
+
+              <label className="flex items-start gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editingStudent.whatsappConsent && editingStudent.whatsappConsentStatus !== 'withdrawn')}
+                  onChange={(e) =>
+                    setEditingStudent({
+                      ...editingStudent,
+                      whatsappConsent: e.target.checked,
+                      whatsappConsentStatus: e.target.checked ? 'granted' : 'withdrawn',
+                    })
+                  }
+                  className="mt-0.5 rounded border-emerald-400 text-emerald-600"
+                />
+                <span className="text-[11px] text-emerald-900">
+                  <strong>WhatsApp Notifications Consent</strong> (fee reminders, confirmations, expiry alerts &amp; announcements).
+                </span>
+              </label>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Address</label>

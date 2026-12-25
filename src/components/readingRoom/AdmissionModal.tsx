@@ -12,11 +12,14 @@ import {
   Sparkles,
   Camera,
   Check,
+  MessageSquare,
+  AlertTriangle,
 } from 'lucide-react';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import { useApp } from '../../context/AppContext';
 import { ShiftType, RRDiscountType } from '../../types/readingRoom';
 import { calculatePricingBreakdown, isOfferActiveForPlan, formatInr } from '../../lib/pricing';
+import { COUNTRY_CODES, getCanonicalPhoneKey, normalizeMobileNumber } from '../../lib/phone';
 
 interface AdmissionModalProps {
   isOpen: boolean;
@@ -40,11 +43,13 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
   preselectedSeatId,
   onSuccess,
 }) => {
-  const { plans, seats, offers, registerStudent } = useReadingRoom();
+  const { plans, seats, offers, students, registerStudent } = useReadingRoom();
   const { settings, addToast } = useApp();
 
   const [name, setName] = useState('');
+  const [countryCode, setCountryCode] = useState('+91');
   const [mobile, setMobile] = useState('');
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
   const [fatherOrGuardianName, setFatherOrGuardianName] = useState('');
@@ -105,8 +110,20 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
       addToast({ type: 'error', title: 'Name Required', message: 'Please enter student full name.' });
       return;
     }
-    if (!mobile.trim() || mobile.trim().length < 10) {
-      addToast({ type: 'error', title: 'Invalid Mobile', message: 'Please enter a valid 10-digit mobile number.' });
+    const phoneCheck = normalizeMobileNumber(mobile, countryCode);
+    if (!phoneCheck.valid) {
+      addToast({ type: 'error', title: 'Invalid Mobile', message: phoneCheck.error || 'Please enter a valid mobile number.' });
+      return;
+    }
+    const existingDup = students.find(
+      (s) => getCanonicalPhoneKey(s.mobile, s.countryCode || '+91') === phoneCheck.e164Digits
+    );
+    if (existingDup) {
+      addToast({
+        type: 'error',
+        title: 'Duplicate Student',
+        message: `${phoneCheck.display} is already registered to ${existingDup.name} (${existingDup.studentId}).`,
+      });
       return;
     }
     if (!address.trim()) {
@@ -118,7 +135,9 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
     try {
       const res = await registerStudent({
         name,
-        mobile,
+        mobile: phoneCheck.nationalDigits,
+        countryCode: phoneCheck.countryCode,
+        whatsappConsent,
         email,
         address,
         fatherOrGuardianName,
@@ -259,20 +278,50 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Mobile Number (मोबाइल नं.) *
+                  Mobile Number (WhatsApp / SMS) *
                 </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">+91</span>
+                <div className="flex gap-1.5">
+                  <select
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    aria-label="Country code"
+                    className="w-24 px-2 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 shrink-0"
+                  >
+                    {COUNTRY_CODES.map((cc) => (
+                      <option key={cc.code} value={cc.code}>
+                        {cc.iso} {cc.code}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     type="tel"
                     required
-                    maxLength={10}
-                    placeholder="9876543210"
+                    maxLength={12}
+                    placeholder={countryCode === '+91' ? '9876543210' : 'Mobile number'}
                     value={mobile}
                     onChange={(e) => setMobile(e.target.value.replace(/\D/g, ''))}
-                    className="w-full pl-11 pr-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
                   />
                 </div>
+                {(() => {
+                  if (!mobile) return null;
+                  const chk = normalizeMobileNumber(mobile, countryCode);
+                  if (!chk.valid) {
+                    return <p className="text-[11px] text-rose-600 mt-1 font-medium">{chk.error}</p>;
+                  }
+                  const dup = students.find(
+                    (s) => getCanonicalPhoneKey(s.mobile, s.countryCode || '+91') === chk.e164Digits
+                  );
+                  if (dup) {
+                    return (
+                      <p className="text-[11px] text-amber-700 mt-1 font-semibold flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        Already registered: {dup.name} ({dup.studentId})
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               <div>
@@ -569,6 +618,27 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
                 )}
               </div>
             )}
+          </div>
+
+          {/* WhatsApp Notification Consent */}
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={whatsappConsent}
+                onChange={(e) => setWhatsappConsent(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+              />
+              <div className="text-xs leading-relaxed">
+                <span className="font-bold text-emerald-950 flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  WhatsApp Notification Consent (व्हाट्सएप सूचना सहमति)
+                </span>
+                <p className="text-[11px] text-emerald-800 mt-0.5">
+                  I agree to receive automated WhatsApp updates on the registered mobile number above for <strong>fee reminders</strong>, <strong>payment confirmations</strong>, <strong>membership expiry alerts</strong>, and <strong>important library announcements</strong>. Consent is optional and can be withdrawn anytime from the Student Portal or library desk.
+                </p>
+              </div>
+            </label>
           </div>
 
           {/* Remarks */}

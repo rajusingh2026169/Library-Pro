@@ -18,6 +18,9 @@ import {
   Clock,
   Crown,
   X,
+  MessageSquare,
+  GraduationCap,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -39,6 +42,9 @@ export type NavigationTab =
   | 'users'
   | 'reports'
   | 'activity'
+  | 'whatsapp'
+  | 'student_portal'
+  | 'excel_transfer'
   | 'subscription'
   | 'settings';
 
@@ -146,6 +152,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: isHindi ? 'गतिविधि लॉग (History)' : 'Activity Logs',
       subtitle: isHindi ? 'किसने क्या काम किया' : 'Audit Trail',
       icon: History,
+      badge: null,
+    },
+    {
+      id: 'whatsapp' as NavigationTab,
+      label: isHindi ? 'व्हाट्सएप रिमाइंडर (WhatsApp)' : 'WhatsApp Notifications',
+      subtitle: isHindi ? 'ऑटो रिमाइंडर व API' : 'Auto Reminders & API',
+      icon: MessageSquare,
+      badge: null,
+    },
+    {
+      id: 'student_portal' as NavigationTab,
+      label: isHindi ? 'छात्र पोर्टल (Student Portal)' : 'Student Portal',
+      subtitle: isHindi ? 'लॉगिन व अनुरोध' : 'Logins & Requests',
+      icon: GraduationCap,
+      badge: null,
+    },
+    {
+      id: 'excel_transfer' as NavigationTab,
+      label: isHindi ? 'एक्सेल इम्पोर्ट / एक्सपोर्ट' : 'Excel Import / Export',
+      subtitle: isHindi ? 'XLSX, CSV व PDF' : 'XLSX, CSV & PDF',
+      icon: FileSpreadsheet,
       badge: null,
     },
     {

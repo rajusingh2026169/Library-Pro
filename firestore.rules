@@ -98,6 +98,36 @@ service cloud.firestore {
       return isLibraryStaff(libId) && isLibraryAccountActive(libId);
     }
 
+    function hasStudentPortalDoc() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/student_portal_accounts/$(request.auth.uid));
+    }
+
+    function getStudentPortalData() {
+      return get(/databases/$(database)/documents/student_portal_accounts/$(request.auth.uid)).data;
+    }
+
+    function isActiveStudentOfLibrary(libId) {
+      return hasStudentPortalDoc() &&
+        hasValidId(libId) &&
+        getStudentPortalData().libraryId == libId &&
+        getStudentPortalData().status == 'active' &&
+        getStudentPortalData().portalEnabled == true;
+    }
+
+    function isOwnStudentDoc(libId, stuDocId) {
+      return isActiveStudentOfLibrary(libId) &&
+        getStudentPortalData().studentDocId == stuDocId;
+    }
+
+    function isValidId(val) {
+      return val is string && val.size() > 0 && val.size() <= 128 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function hasNoSecretFields(data) {
+      return !data.keys().hasAny(['accessToken', 'apiKey', 'token', 'secret', 'whatsappAccessToken', 'clientSecret']);
+    }
+
     // ---- 1. Public SaaS Catalog & Platform Config ----
     match /subscriptionPlans/{planId} {
       allow read: if resource.data.status == 'active' || isSuperAdmin();
@@ -130,7 +160,8 @@ service cloud.firestore {
         isSignedIn() && (
           resource.data.ownerUid == request.auth.uid ||
           resource.data.ownerEmail == request.auth.token.email ||
-          belongsToLibrary(libraryId)
+          belongsToLibrary(libraryId) ||
+          isActiveStudentOfLibrary(libraryId)
         )
       );
 
@@ -239,7 +270,10 @@ service cloud.firestore {
     // ---- 7. Library Settings ----
     match /settings/{settingId} {
       allow read: if isSuperAdmin() || (
-        isSignedIn() && belongsToLibrary(resource.data.libraryId)
+        isSignedIn() && (
+          belongsToLibrary(resource.data.libraryId) ||
+          isActiveStudentOfLibrary(resource.data.libraryId)
+        )
       );
       allow create: if isSuperAdmin() || (
         isLibraryOwner(request.resource.data.libraryId)
@@ -346,12 +380,26 @@ service cloud.firestore {
     // ---- 14. Reading Room Students ----
     match /rr_students/{studentId} {
       allow read: if isSuperAdmin() || (
-        isSignedIn() && belongsToLibrary(resource.data.libraryId)
+        isSignedIn() && (
+          belongsToLibrary(resource.data.libraryId) ||
+          isOwnStudentDoc(resource.data.libraryId, studentId)
+        )
       );
       allow create: if isSuperAdmin() || canTenantWrite(request.resource.data.libraryId);
       allow update: if isSuperAdmin() || (
         canTenantWrite(resource.data.libraryId) &&
         request.resource.data.libraryId == resource.data.libraryId
+      ) || (
+        isOwnStudentDoc(resource.data.libraryId, studentId) &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'whatsappConsent',
+            'whatsappConsentStatus',
+            'whatsappConsentAt',
+            'whatsappConsentWithdrawnAt',
+            'whatsappConsentSource',
+            'updatedAt'
+          ])
       );
       allow delete: if isSuperAdmin() || (
         isLibraryManager(resource.data.libraryId) &&
@@ -362,7 +410,13 @@ service cloud.firestore {
     // ---- 15. Reading Room Seats ----
     match /rr_seats/{seatId} {
       allow read: if isSuperAdmin() || (
-        isSignedIn() && belongsToLibrary(resource.data.libraryId)
+        isSignedIn() && (
+          belongsToLibrary(resource.data.libraryId) ||
+          (
+            isActiveStudentOfLibrary(resource.data.libraryId) &&
+            resource.data.currentStudentId == getStudentPortalData().studentDocId
+          )
+        )
       );
       allow create: if isSuperAdmin() || (
         canTenantWrite(request.resource.data.libraryId) &&
@@ -386,7 +440,10 @@ service cloud.firestore {
     // ---- 16. Reading Room Fee Plans ----
     match /rr_plans/{planId} {
       allow read: if isSuperAdmin() || (
-        isSignedIn() && belongsToLibrary(resource.data.libraryId)
+        isSignedIn() && (
+          belongsToLibrary(resource.data.libraryId) ||
+          isActiveStudentOfLibrary(resource.data.libraryId)
+        )
       );
       allow create: if isSuperAdmin() || (
         canTenantWrite(request.resource.data.libraryId)
@@ -432,7 +489,10 @@ service cloud.firestore {
     // ---- 17. Reading Room Fee Payments ----
     match /rr_payments/{paymentId} {
       allow read: if isSuperAdmin() || (
-        isSignedIn() && belongsToLibrary(resource.data.libraryId)
+        isSignedIn() && (
+          belongsToLibrary(resource.data.libraryId) ||
+          isOwnStudentDoc(resource.data.libraryId, resource.data.studentId)
+        )
       );
       allow create: if isSuperAdmin() || (
         canTenantWrite(request.resource.data.libraryId) &&
@@ -449,7 +509,10 @@ service cloud.firestore {
     // ---- 18. Reading Room Attendance ----
     match /rr_attendance/{attendanceId} {
       allow read: if isSuperAdmin() || (
-        isSignedIn() && belongsToLibrary(resource.data.libraryId)
+        isSignedIn() && (
+          belongsToLibrary(resource.data.libraryId) ||
+          isOwnStudentDoc(resource.data.libraryId, resource.data.studentId)
+        )
       );
       allow create: if isSuperAdmin() || canTenantWrite(request.resource.data.libraryId);
       allow update: if isSuperAdmin() || (
@@ -463,6 +526,165 @@ service cloud.firestore {
     match /system_test/{testId} {
       allow get: if true;
       allow list, write: if false;
+    }
+
+    // ---- 20. WhatsApp Non-Sensitive Settings (Tokens stay strictly on backend) ----
+    match /whatsapp_settings/{libraryId} {
+      allow get: if isValidId(libraryId) && (isSuperAdmin() || isLibraryStaff(libraryId));
+      allow list: if isSuperAdmin() || (isSignedIn() && isLibraryStaff(resource.data.libraryId));
+      allow create: if isValidId(libraryId) && hasNoSecretFields(request.resource.data) && (
+        isSuperAdmin() || (
+          isLibraryOwner(libraryId) &&
+          request.resource.data.libraryId == libraryId
+        )
+      );
+      allow update: if isValidId(libraryId) && hasNoSecretFields(request.resource.data) && (
+        isSuperAdmin() || (
+          isLibraryOwner(libraryId) &&
+          request.resource.data.libraryId == resource.data.libraryId
+        )
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---- 21. WhatsApp Notification Delivery Logs ----
+    match /whatsapp_logs/{logId} {
+      allow get: if isValidId(logId) && (isSuperAdmin() || isLibraryStaff(resource.data.libraryId));
+      allow list: if isSuperAdmin() || (isSignedIn() && isLibraryStaff(resource.data.libraryId));
+      allow create: if isValidId(logId) && hasNoSecretFields(request.resource.data) && (
+        isSuperAdmin() || (
+          canTenantWrite(request.resource.data.libraryId) &&
+          request.resource.data.eventKey is string &&
+          request.resource.data.eventKey.size() > 0 &&
+          request.resource.data.eventKey.size() <= 200
+        )
+      );
+      allow update: if isValidId(logId) && hasNoSecretFields(request.resource.data) && (
+        isSuperAdmin() || (
+          canTenantWrite(resource.data.libraryId) &&
+          request.resource.data.libraryId == resource.data.libraryId
+        )
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---- 22. Student Self-Service Portal Accounts ----
+    match /student_portal_accounts/{authUid} {
+      allow get: if isValidId(authUid) && (
+        isSuperAdmin() ||
+        isSelf(authUid) ||
+        isLibraryStaff(resource.data.libraryId)
+      );
+      allow list: if isSuperAdmin() || (
+        isSignedIn() && isLibraryStaff(resource.data.libraryId)
+      );
+      allow create: if isValidId(authUid) && (
+        isSuperAdmin() || (
+          isLibraryOwner(request.resource.data.libraryId) &&
+          isLibraryAccountActive(request.resource.data.libraryId) &&
+          request.resource.data.authUid == authUid &&
+          request.resource.data.status in ['active', 'suspended']
+        )
+      );
+      allow update: if isValidId(authUid) && (
+        isSuperAdmin() || (
+          isLibraryOwner(resource.data.libraryId) &&
+          request.resource.data.libraryId == resource.data.libraryId &&
+          request.resource.data.authUid == resource.data.authUid
+        ) || (
+          isSelf(authUid) &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['lastLoginAt', 'loginCount'])
+        )
+      );
+      allow delete: if isValidId(authUid) && (
+        isSuperAdmin() || isLibraryOwner(resource.data.libraryId)
+      );
+    }
+
+    // ---- 23. Student Portal Settings (per library) ----
+    match /student_portal_settings/{libraryId} {
+      allow get: if isValidId(libraryId) && (
+        isSuperAdmin() ||
+        isLibraryStaff(libraryId) ||
+        isActiveStudentOfLibrary(libraryId)
+      );
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(libraryId) && (
+        isSuperAdmin() || (
+          isLibraryOwner(libraryId) &&
+          request.resource.data.libraryId == libraryId
+        )
+      );
+      allow update: if isValidId(libraryId) && (
+        isSuperAdmin() || (
+          isLibraryOwner(libraryId) &&
+          request.resource.data.libraryId == resource.data.libraryId
+        )
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---- 24. Student Renewal & Contact-Update Requests ----
+    match /student_requests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isSuperAdmin() ||
+        isLibraryStaff(resource.data.libraryId) ||
+        isSelf(resource.data.authUid)
+      );
+      allow list: if isSuperAdmin() || (
+        isSignedIn() && (
+          isLibraryStaff(resource.data.libraryId) ||
+          resource.data.authUid == request.auth.uid
+        )
+      );
+      allow create: if isValidId(requestId) && (
+        isSuperAdmin() || (
+          isActiveStudentOfLibrary(request.resource.data.libraryId) &&
+          request.resource.data.authUid == request.auth.uid &&
+          request.resource.data.studentDocId == getStudentPortalData().studentDocId &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.requestType in ['renewal', 'contact_update']
+        )
+      );
+      allow update: if isValidId(requestId) && (
+        isSuperAdmin() || (
+          isLibraryStaff(resource.data.libraryId) &&
+          isLibraryAccountActive(resource.data.libraryId) &&
+          request.resource.data.libraryId == resource.data.libraryId &&
+          request.resource.data.authUid == resource.data.authUid
+        )
+      );
+      allow delete: if isValidId(requestId) && (
+        isSuperAdmin() || isLibraryOwner(resource.data.libraryId)
+      );
+    }
+
+    // ---- 25. Excel Import / Export Audit Logs ----
+    match /data_transfer_logs/{logId} {
+      allow get: if isValidId(logId) && (isSuperAdmin() || isLibraryStaff(resource.data.libraryId));
+      allow list: if isSuperAdmin() || (isSignedIn() && isLibraryStaff(resource.data.libraryId));
+      allow create: if isValidId(logId) && (
+        isSuperAdmin() || canTenantWrite(request.resource.data.libraryId)
+      );
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // ---- 26. Centralized Super Admin WhatsApp Metadata & Approved Templates (NO secrets!) ----
+    match /platform_whatsapp_config/{configId} {
+      allow get: if isValidId(configId) && (isSuperAdmin() || isSignedIn());
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(configId) &&
+        isSuperAdmin() &&
+        hasNoSecretFields(request.resource.data);
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---- 27. Per-Library WhatsApp Quotas, Limits & Pricing (Super Admin managed) ----
+    match /whatsapp_library_limits/{libraryId} {
+      allow get: if isValidId(libraryId) && (isSuperAdmin() || isLibraryStaff(libraryId));
+      allow list: if isSuperAdmin() || (isSignedIn() && isLibraryStaff(resource.data.libraryId));
+      allow create, update, delete: if isValidId(libraryId) && isSuperAdmin();
     }
 
     // ---- Default Deny ----

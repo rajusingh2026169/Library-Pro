@@ -34,6 +34,7 @@ import {
   ActivityLog,
   PaymentMethod,
   DiscountType,
+  StudentPortalAccount,
 } from '../types';
 import { calculatePricingBreakdown } from '../lib/pricing';
 
@@ -103,6 +104,8 @@ interface TenantContextType {
   isSuperAdmin: boolean;
   isSuspended: boolean;
   isViewingAsTenant: boolean;
+  studentPortalAccount: StudentPortalAccount | null;
+  isStudentPortalUser: boolean;
   tenantAccess: TenantAccessState;
   superAdminStats: SuperAdminStats;
   switchLibrary: (libraryId: string | null) => void;
@@ -360,6 +363,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [platformConfig, setPlatformConfig] = useState<PlatformSaaSConfig>(DEFAULT_PLATFORM_CONFIG);
   const [userAssignedLibraryId, setUserAssignedLibraryId] = useState<string | null>(null);
   const [userAccountStatus, setUserAccountStatus] = useState<string | null>(null);
+  const [studentPortalAccount, setStudentPortalAccount] = useState<StudentPortalAccount | null>(null);
   const [resolvedUserUid, setResolvedUserUid] = useState<string | null>(null);
   const [tenantError, setTenantError] = useState<string | null>(null);
   const [resolutionNonce, setResolutionNonce] = useState<number>(0);
@@ -385,6 +389,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [user]);
 
   const isUserDocReady = !user || isSuperAdmin || resolvedUserUid === user.uid;
+  const isStudentPortalUser = Boolean(user && !isSuperAdmin && studentPortalAccount);
 
   // 1. Public/Authenticated Plan Catalog + Platform Config listeners
   useEffect(() => {
@@ -495,11 +500,12 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     void ensurePlansAndConfig();
   }, [user, isSuperAdmin]);
 
-  // 2. Resolve signed-in user's assigned libraryId from /users/{uid}
+  // 2. Resolve signed-in user: check student_portal_accounts/{uid} FIRST before /users/{uid} or auto-provisioning!
   useEffect(() => {
     if (!user || isSuperAdmin) {
       setUserAssignedLibraryId(null);
       setUserAccountStatus(null);
+      setStudentPortalAccount(null);
       setResolvedUserUid(null);
       setTenantError(null);
       return;
@@ -507,32 +513,79 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
     setUserAssignedLibraryId(null);
     setUserAccountStatus(null);
+    setStudentPortalAccount(null);
     setTenantError(null);
 
     const targetUid = user.uid;
-    const unsubUser = onSnapshot(
-      doc(firestore, 'users', targetUid),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data() as any;
-          if (data?.libraryId && data.libraryId !== 'platform_hq') {
-            setUserAssignedLibraryId(data.libraryId);
+    let cancelled = false;
+    let unsubUser: (() => void) | null = null;
+    let unsubStudent: (() => void) | null = null;
+
+    const resolvePortalOrStaff = async () => {
+      try {
+        const studentSnap = await getDoc(doc(firestore, 'student_portal_accounts', targetUid));
+        if (cancelled) return;
+
+        if (studentSnap.exists()) {
+          // Live listener on the student's own portal doc so suspend/permissions apply immediately
+          unsubStudent = onSnapshot(
+            doc(firestore, 'student_portal_accounts', targetUid),
+            (snap) => {
+              if (cancelled) return;
+              if (snap.exists()) {
+                setStudentPortalAccount({ ...(snap.data() as StudentPortalAccount), id: snap.id });
+              } else {
+                setStudentPortalAccount(null);
+              }
+              setResolvedUserUid(targetUid);
+            },
+            (err) => {
+              console.warn('Student portal account listener warning:', err?.code || err?.message);
+              setResolvedUserUid(targetUid);
+            }
+          );
+          return;
+        }
+      } catch (err: any) {
+        // Non-student accounts receive null/permission-denied; safely proceed to /users/{uid} lookup
+        if (err?.code && err.code !== 'permission-denied') {
+          console.warn('Student portal lookup warning:', err?.code || err?.message);
+        }
+      }
+
+      if (cancelled) return;
+      unsubUser = onSnapshot(
+        doc(firestore, 'users', targetUid),
+        (snap) => {
+          if (cancelled) return;
+          if (snap.exists()) {
+            const data = snap.data() as any;
+            if (data?.libraryId && data.libraryId !== 'platform_hq') {
+              setUserAssignedLibraryId(data.libraryId);
+            } else {
+              setUserAssignedLibraryId(null);
+            }
+            setUserAccountStatus(data?.status || null);
           } else {
             setUserAssignedLibraryId(null);
+            setUserAccountStatus(null);
           }
-          setUserAccountStatus(data?.status || null);
-        } else {
-          setUserAssignedLibraryId(null);
-          setUserAccountStatus(null);
+          setResolvedUserUid(targetUid);
+        },
+        (err) => {
+          console.warn('User tenant resolution info:', err?.code || err?.message);
+          setResolvedUserUid(targetUid);
         }
-        setResolvedUserUid(targetUid);
-      },
-      (err) => {
-        console.warn('User tenant resolution info:', err?.code || err?.message);
-        setResolvedUserUid(targetUid);
-      }
-    );
-    return () => unsubUser();
+      );
+    };
+
+    void resolvePortalOrStaff();
+
+    return () => {
+      cancelled = true;
+      if (unsubUser) unsubUser();
+      if (unsubStudent) unsubStudent();
+    };
   }, [user, isSuperAdmin]);
 
   // 3. Libraries & Subscriptions listeners — STRICTLY scoped by role!
@@ -549,6 +602,17 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
     if (!isSuperAdmin && !isUserDocReady) {
       setLoading(true);
+      return;
+    }
+
+    // Student portal users must NEVER list/lookup/auto-provision library tenants
+    if (isStudentPortalUser) {
+      setLibraries([]);
+      setSubscriptions([]);
+      setSubscriptionPayments([]);
+      setPlatformLogs([]);
+      setTenantError(null);
+      setLoading(false);
       return;
     }
 
@@ -764,7 +828,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         }
       };
     }
-  }, [user, isSuperAdmin, userAssignedLibraryId, userAccountStatus, isUserDocReady, resolutionNonce]);
+  }, [user, isSuperAdmin, userAssignedLibraryId, userAccountStatus, isUserDocReady, isStudentPortalUser, resolutionNonce]);
 
   // Real aggregate metrics across tenants — ONLY when isSuperAdmin is true!
   const [globalCounts, setGlobalCounts] = useState({
@@ -2255,6 +2319,8 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         isSuperAdmin,
         isSuspended,
         isViewingAsTenant,
+        studentPortalAccount,
+        isStudentPortalUser,
         tenantAccess,
         superAdminStats,
         switchLibrary,

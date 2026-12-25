@@ -33,6 +33,10 @@ import { ReportsView } from './components/reports/ReportsView';
 import { UsersList } from './components/users/UsersList';
 import { SettingsView } from './components/settings/SettingsView';
 import { ActivityLogsList } from './components/activity/ActivityLogsList';
+import { WhatsAppNotificationsView } from './components/whatsapp/WhatsAppNotificationsView';
+import { StudentPortalAdminView } from './components/studentPortal/StudentPortalAdminView';
+import { StudentPortalApp } from './components/studentPortal/StudentPortalApp';
+import { ExcelImportExportView } from './components/dataTransfer/ExcelImportExportView';
 
 // Types
 import { Book, Member, FineRecord } from './types';
@@ -267,6 +271,12 @@ function MainApp() {
           {activeTab === 'settings' && <SettingsView />}
 
           {activeTab === 'activity' && <ActivityLogsList />}
+
+          {activeTab === 'whatsapp' && <WhatsAppNotificationsView />}
+
+          {activeTab === 'student_portal' && <StudentPortalAdminView />}
+
+          {activeTab === 'excel_transfer' && <ExcelImportExportView />}
         </main>
       </div>
 
@@ -376,12 +386,19 @@ function AuthenticatedApp() {
     retryTenantResolution,
     isSuperAdmin,
     isViewingAsTenant,
+    studentPortalAccount,
+    isStudentPortalUser,
     currentLibrary,
     returnToSuperAdminHQ,
   } = useTenant();
 
   // Full-screen loading while Firebase checks session & resolves/auto-provisions tenant workspace
-  if (loading || (user && (tenantLoading || (!isSuperAdmin && !currentLibrary && !tenantError)))) {
+  if (
+    loading ||
+    (user &&
+      (tenantLoading ||
+        (!isSuperAdmin && !isStudentPortalUser && !currentLibrary && !tenantError)))
+  ) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
         <div className="w-16 h-16 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 mb-4 animate-pulse">
@@ -401,6 +418,11 @@ function AuthenticatedApp() {
   // Protected Route enforcement: if no authenticated user, render LoginPage
   if (!user) {
     return <LoginPage />;
+  }
+
+  // Student Self-Service Portal: strictly isolated read-only portal view
+  if (isStudentPortalUser && studentPortalAccount) {
+    return <StudentPortalApp portalAccount={studentPortalAccount} />;
   }
 
   // If user is Global Super Admin and not previewing a specific library, open SuperAdminHQView!

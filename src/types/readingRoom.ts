@@ -62,6 +62,12 @@ export interface RRStudent {
   specialDiscountNote?: string;
   status: 'active' | 'expired' | 'inactive';
   emergencyContact?: string;
+  countryCode?: string; // e.g. "+91"
+  whatsappConsent?: boolean;
+  whatsappConsentStatus?: 'granted' | 'withdrawn' | 'not_asked';
+  whatsappConsentAt?: string;
+  whatsappConsentWithdrawnAt?: string;
+  whatsappConsentSource?: 'registration' | 'owner_update' | 'student_portal';
   notes?: string;
   createdAt: string;
   updatedAt: string;

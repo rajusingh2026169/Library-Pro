@@ -11,6 +11,8 @@ import {
   RRDiscountType,
 } from '../types/readingRoom';
 import { calculatePricingBreakdown } from '../lib/pricing';
+import { getCanonicalPhoneKey, normalizeMobileNumber } from '../lib/phone';
+import { triggerAutoWhatsAppEvent } from '../services/whatsappService';
 import {
   auth,
   firestore,
@@ -47,6 +49,7 @@ interface FeeBreakdownInput {
 interface RegisterStudentInput {
   name: string;
   mobile: string;
+  countryCode?: string;
   email?: string;
   address: string;
   fatherOrGuardianName?: string;
@@ -57,6 +60,7 @@ interface RegisterStudentInput {
   allottedSeatId?: string;
   photoUrl?: string;
   emergencyContact?: string;
+  whatsappConsent?: boolean;
   notes?: string;
   specialDiscountType?: RRDiscountType;
   specialDiscountValue?: number;
@@ -464,6 +468,21 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     }
     try {
       const libId = currentLibraryId;
+      const cc = data.countryCode || '+91';
+      const phoneCheck = normalizeMobileNumber(data.mobile, cc);
+      if (!phoneCheck.valid) {
+        return { success: false, error: phoneCheck.error || 'Please enter a valid mobile number.' };
+      }
+      const dupStudent = students.find(
+        (s) => getCanonicalPhoneKey(s.mobile, s.countryCode || '+91') === phoneCheck.e164Digits
+      );
+      if (dupStudent) {
+        return {
+          success: false,
+          error: `Duplicate student: ${phoneCheck.display} is already registered to ${dupStudent.name} (${dupStudent.studentId}).`,
+        };
+      }
+
       const selectedPlan = plans.find((p) => p.id === data.planId) || plans[0];
       const duration = selectedPlan ? selectedPlan.durationDays : 30;
 
@@ -504,13 +523,16 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       const netPayable = calcInit ? calcInit.finalAmount : selectedPlan.fee;
       const due = Math.max(0, netPayable - initialPaid);
 
+      const nowIso = new Date().toISOString();
+      const consentGranted = data.whatsappConsent === true;
       const newStudent: RRStudent = {
         id: newStudentId,
         libraryId: libId,
         studentId: studentCode,
         name: data.name.trim(),
         photoUrl: data.photoUrl || '',
-        mobile: data.mobile.trim(),
+        mobile: phoneCheck.nationalDigits,
+        countryCode: phoneCheck.countryCode,
         email: data.email?.trim() || '',
         address: data.address.trim(),
         fatherOrGuardianName: data.fatherOrGuardianName?.trim() || '',
@@ -531,9 +553,13 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         specialDiscountNote: data.specialDiscountNote || '',
         status: 'active',
         emergencyContact: data.emergencyContact || '',
+        whatsappConsent: consentGranted,
+        whatsappConsentStatus: consentGranted ? 'granted' : 'not_asked',
+        whatsappConsentAt: consentGranted ? nowIso : undefined,
+        whatsappConsentSource: 'registration',
         notes: data.notes || '',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
       };
 
       await setDoc(doc(firestore, 'rr_students', newStudentId), sanitizeForFirestore(newStudent));
@@ -608,6 +634,40 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         setPayments((prev) => [generatedReceipt!, ...prev]);
       }
 
+      // Non-blocking automatic WhatsApp welcome notification (strictly consent-gated)
+      if (newStudent.whatsappConsent) {
+        void triggerAutoWhatsAppEvent({
+          libraryId: libId,
+          libraryName: currentLibrary?.name || 'Library',
+          student: newStudent,
+          eventType: 'registration_confirmation',
+          eventKey: `reg_${libId}_${newStudent.id}`,
+          vars: {
+            studentId: newStudent.studentId,
+            planName: newStudent.planName,
+            seatNumber: newStudent.allottedSeatNumber || 'Unassigned',
+            expiryDate: newStudent.expiryDate,
+          },
+        });
+      }
+
+      if (generatedReceipt && newStudent.whatsappConsent) {
+        void triggerAutoWhatsAppEvent({
+          libraryId: libId,
+          libraryName: currentLibrary?.name || 'Library',
+          student: newStudent,
+          eventType: 'payment_confirmation',
+          eventKey: `pay_${libId}_${generatedReceipt.id}`,
+          vars: {
+            paidAmount: generatedReceipt.amount,
+            dueAmount: newStudent.dueAmount,
+            paymentDate: generatedReceipt.paymentDate,
+            receiptNumber: generatedReceipt.receiptNumber,
+            planName: newStudent.planName,
+          },
+        });
+      }
+
       return { success: true, student: newStudent, receipt: generatedReceipt };
     } catch (err: any) {
       console.error('Error registering reading room student:', err);
@@ -620,7 +680,32 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     const blocked = checkWriteAllowed('blockStudentAdmissions');
     if (blocked) return { success: false, error: blocked };
     try {
-      const payload = { ...updates, updatedAt: new Date().toISOString() };
+      const existing = students.find((s) => s.id === id);
+      const nextUpdates: Partial<RRStudent> = { ...updates };
+
+      if (updates.mobile !== undefined || updates.countryCode !== undefined) {
+        const cc = updates.countryCode || existing?.countryCode || '+91';
+        const rawMob = updates.mobile ?? existing?.mobile ?? '';
+        const phoneCheck = normalizeMobileNumber(rawMob, cc);
+        if (!phoneCheck.valid) {
+          return { success: false, error: phoneCheck.error || 'Please enter a valid mobile number.' };
+        }
+        const dup = students.find(
+          (s) =>
+            s.id !== id &&
+            getCanonicalPhoneKey(s.mobile, s.countryCode || '+91') === phoneCheck.e164Digits
+        );
+        if (dup) {
+          return {
+            success: false,
+            error: `Duplicate mobile: ${phoneCheck.display} is already used by ${dup.name} (${dup.studentId}).`,
+          };
+        }
+        nextUpdates.mobile = phoneCheck.nationalDigits;
+        nextUpdates.countryCode = phoneCheck.countryCode;
+      }
+
+      const payload = sanitizeForFirestore({ ...nextUpdates, updatedAt: new Date().toISOString() });
       await updateDoc(doc(firestore, 'rr_students', id), payload);
 
       setStudents((prev) =>
@@ -1215,10 +1300,42 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       };
       await updateDoc(doc(firestore, 'rr_students', student.id), sanitizeForFirestore(studentUpdate));
 
+      const updatedStudentObj: RRStudent = { ...student, ...studentUpdate };
       setPayments((prev) => [receipt, ...prev]);
       setStudents((prev) =>
-        prev.map((s) => (s.id === student.id ? { ...s, ...studentUpdate } : s))
+        prev.map((s) => (s.id === student.id ? updatedStudentObj : s))
       );
+
+      // Non-blocking automatic WhatsApp payment & renewal notifications (consent-gated)
+      if (updatedStudentObj.whatsappConsent && updatedStudentObj.whatsappConsentStatus !== 'withdrawn') {
+        void triggerAutoWhatsAppEvent({
+          libraryId: libId,
+          libraryName: currentLibrary?.name || 'Library',
+          student: updatedStudentObj,
+          eventType: 'payment_confirmation',
+          eventKey: `pay_${libId}_${receipt.id}`,
+          vars: {
+            paidAmount: receipt.amount,
+            dueAmount: updatedStudentObj.dueAmount,
+            paymentDate: receipt.paymentDate,
+            receiptNumber: receipt.receiptNumber,
+            planName: plan.name,
+            expiryDate: newExpiry,
+          },
+        });
+        void triggerAutoWhatsAppEvent({
+          libraryId: libId,
+          libraryName: currentLibrary?.name || 'Library',
+          student: updatedStudentObj,
+          eventType: 'membership_renewal',
+          eventKey: `renew_${libId}_${receipt.id}`,
+          vars: {
+            planName: plan.name,
+            expiryDate: newExpiry,
+            receiptNumber: receipt.receiptNumber,
+          },
+        });
+      }
 
       return { success: true, receipt };
     } catch (err: any) {
