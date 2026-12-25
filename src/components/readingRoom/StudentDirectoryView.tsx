@@ -311,10 +311,10 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
                           >
                             <MessageSquare className="w-2.5 h-2.5" />
                             {student.whatsappConsent && student.whatsappConsentStatus !== 'withdrawn'
-                              ? 'WA Consent'
+                              ? 'Alerts On'
                               : student.whatsappConsentStatus === 'withdrawn'
-                              ? 'WA Withdrawn'
-                              : 'No WA Consent'}
+                              ? 'Alerts Off'
+                              : 'No Pref'}
                           </span>
                         </div>
                       </td>
@@ -534,7 +534,7 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
                   className="mt-0.5 rounded border-emerald-400 text-emerald-600"
                 />
                 <span className="text-[11px] text-emerald-900">
-                  <strong>WhatsApp Notifications Consent</strong> (fee reminders, confirmations, expiry alerts &amp; announcements).
+                  <strong>Library Notifications Preference</strong> (fee reminders, confirmations, expiry alerts &amp; announcements).
                 </span>
               </label>
 

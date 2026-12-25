@@ -32,7 +32,6 @@ import {
   RefreshCw,
   Tag,
   Activity,
-  MessageSquare,
 } from 'lucide-react';
 import { useTenant, RegisterLibraryPayload } from '../../context/TenantContext';
 import { useAuth } from '../../context/AuthContext';
@@ -48,7 +47,6 @@ import {
 } from './SubscriptionManagementViews';
 import { SubscriptionOffersView } from './SubscriptionOffersView';
 import { FeatureMonitoringView } from './FeatureMonitoringView';
-import { CentralWhatsAppAdminView } from './CentralWhatsAppAdminView';
 
 type SuperAdminTab =
   | 'overview'
@@ -57,7 +55,6 @@ type SuperAdminTab =
   | 'plans'
   | 'offers'
   | 'payments'
-  | 'whatsapp_control'
   | 'features'
   | 'reports'
   | 'activity'
@@ -359,7 +356,6 @@ export const SuperAdminHQView: React.FC = () => {
     { id: 'plans', label: 'Plans', icon: Layers, badge: subscriptionPlans.length },
     { id: 'offers', label: 'Offers & Coupons', icon: Tag, badge: subscriptionOffers.length },
     { id: 'payments', label: 'Payments', icon: Receipt, badge: subscriptionPayments.length },
-    { id: 'whatsapp_control', label: 'WhatsApp Central', icon: MessageSquare },
     { id: 'features', label: 'Feature Usage', icon: Activity },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     { id: 'activity', label: 'Activity Logs', icon: History },
@@ -1026,8 +1022,6 @@ export const SuperAdminHQView: React.FC = () => {
                 setPaymentTargetLibId(undefined);
               }}
             />
-          ) : activeTab === 'whatsapp_control' ? (
-            <CentralWhatsAppAdminView showToast={showToast} />
           ) : activeTab === 'features' ? (
             <FeatureMonitoringView />
           ) : activeTab === 'reports' ? (

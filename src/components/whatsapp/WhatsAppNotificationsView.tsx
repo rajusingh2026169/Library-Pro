@@ -1,32 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  MessageSquare,
-  Send,
-  SlidersHorizontal,
-  History,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  Loader2,
-  RefreshCw,
-  Megaphone,
-  Search,
-  ShieldCheck,
-  Clock,
-  Users,
   Bell,
   IndianRupee,
   CalendarClock,
   Receipt,
-  UserPlus,
+  Megaphone,
+  FileText,
+  Copy,
+  Check,
+  Phone,
+  Search,
+  Edit3,
+  Plus,
+  Trash2,
+  Save,
   RotateCcw,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  X,
 } from 'lucide-react';
 import {
   firestore,
-  collection,
   doc,
-  query,
-  where,
   onSnapshot,
   setDoc,
   sanitizeForFirestore,
@@ -35,26 +32,36 @@ import { useTenant } from '../../context/TenantContext';
 import { useApp } from '../../context/AppContext';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import {
-  PlatformWhatsAppConfig,
+  RRPayment,
   RRStudent,
+  StudentPortalSettings,
   WhatsAppEventType,
-  WhatsAppLog,
   WhatsAppSettings,
   WhatsAppTemplate,
 } from '../../types';
 import {
-  buildDefaultWhatsAppSettings,
-  DEFAULT_WHATSAPP_TEMPLATES,
-  fetchLibraryWhatsAppServiceStatus,
-  hasValidWhatsAppConsent,
-  LibraryWhatsAppServiceStatus,
-  renderWhatsAppTemplate,
-  sendWhatsAppMessageAndLog,
-  WHATSAPP_EVENT_LABELS,
+  buildDefaultNotificationSettings,
+  DEFAULT_NOTIFICATION_TEMPLATES,
+  NOTIFICATION_EVENT_LABELS,
+  renderMessageTemplate,
 } from '../../services/whatsappService';
 import { formatStoredMobile } from '../../lib/phone';
 
-type OwnerWhatsAppTab = 'controls' | 'send' | 'history' | 'failed';
+type AlertsTab = 'dues' | 'expiry' | 'payments' | 'announcements' | 'templates';
+
+const TEMPLATE_VARS = [
+  '{{libraryName}}',
+  '{{studentName}}',
+  '{{studentId}}',
+  '{{planName}}',
+  '{{seatNumber}}',
+  '{{expiryDate}}',
+  '{{dueAmount}}',
+  '{{paidAmount}}',
+  '{{paymentDate}}',
+  '{{receiptNumber}}',
+  '{{announcement}}',
+];
 
 function getDaysUntil(dateStr?: string): number | null {
   if (!dateStr) return null;
@@ -65,680 +72,362 @@ function getDaysUntil(dateStr?: string): number | null {
   return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-function getTodayIso(): string {
-  return new Date().toISOString().split('T')[0];
-}
-
 export const WhatsAppNotificationsView: React.FC = () => {
   const { currentLibraryId, currentLibrary } = useTenant();
   const { language, hasPermission, addToast, currentUser } = useApp();
-  const { students } = useReadingRoom();
+  const { students, payments } = useReadingRoom();
   const isHindi = language === 'hi';
   const canManage = hasPermission('OWNER') || hasPermission('LIBRARIAN');
+
   const notify = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     addToast({
       type,
-      title: type === 'success' ? 'WhatsApp' : type === 'error' ? 'WhatsApp Error' : 'WhatsApp Notice',
+      title:
+        type === 'success'
+          ? isHindi
+            ? 'सूचना'
+            : 'Done'
+          : type === 'error'
+          ? isHindi
+            ? 'त्रुटि'
+            : 'Error'
+          : isHindi
+          ? 'जानकारी'
+          : 'Notice',
       message,
     });
   };
 
-  const [activeTab, setActiveTab] = useState<OwnerWhatsAppTab>('controls');
-  const [waSettings, setWaSettings] = useState<WhatsAppSettings>(() =>
-    buildDefaultWhatsAppSettings(currentLibraryId || 'pending')
+  const [activeTab, setActiveTab] = useState<AlertsTab>('dues');
+  const [templateLang, setTemplateLang] = useState<'en' | 'hi'>(isHindi ? 'hi' : 'en');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expiryFilter, setExpiryFilter] = useState<'soon' | 'expired' | 'all'>('all');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Saved templates (stored in existing library settings doc, zero external APIs)
+  const [settingsDoc, setSettingsDoc] = useState<WhatsAppSettings>(() =>
+    buildDefaultNotificationSettings(currentLibraryId || 'pending')
   );
-  const [platformTemplates, setPlatformTemplates] = useState<WhatsAppTemplate[]>(DEFAULT_WHATSAPP_TEMPLATES);
-  const [logs, setLogs] = useState<WhatsAppLog[]>([]);
-  const [serviceStatus, setServiceStatus] = useState<LibraryWhatsAppServiceStatus | null>(null);
-  const [statusLoading, setStatusLoading] = useState(false);
-  const [statusError, setStatusError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [preferredLang, setPreferredLang] = useState<'en' | 'hi'>(isHindi ? 'hi' : 'en');
+  const [editingTemplate, setEditingTemplate] = useState<WhatsAppTemplate | null>(null);
+  const [isNewTemplate, setIsNewTemplate] = useState(false);
+  const [savingTemplates, setSavingTemplates] = useState(false);
 
-  // Sending states
-  const [sendingReminders, setSendingReminders] = useState(false);
-  const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
-  const [retryingLogId, setRetryingLogId] = useState<string | null>(null);
-
-  // Announcement composer
-  const [announcementText, setAnnouncementText] = useState('');
-  const [announcementTarget, setAnnouncementTarget] = useState<'active' | 'all' | 'expired'>('active');
-  const [announcementLang, setAnnouncementLang] = useState<'en' | 'hi'>(isHindi ? 'hi' : 'en');
-
-  // Filters
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'sent' | 'failed' | 'skipped'>('all');
-  const [historySearch, setHistorySearch] = useState('');
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('all');
+  // Free internal announcement (displayed inside Student Portal)
+  const [portalSettings, setPortalSettings] = useState<StudentPortalSettings | null>(null);
+  const [announcementDraft, setAnnouncementDraft] = useState('');
+  const [savingAnnouncement, setSavingAnnouncement] = useState(false);
 
   const libraryName = currentLibrary?.name || 'Your Library';
 
-  const loadServiceStatus = async () => {
-    if (!currentLibraryId) return;
-    setStatusLoading(true);
-    setStatusError(null);
-    try {
-      const data = await fetchLibraryWhatsAppServiceStatus(currentLibraryId);
-      setServiceStatus(data);
-    } catch (err: any) {
-      setStatusError(err?.message || 'Unable to check WhatsApp service availability.');
-    } finally {
-      setStatusLoading(false);
-    }
-  };
-
   useEffect(() => {
     if (!currentLibraryId) return;
-    loadServiceStatus();
 
     const unsubSettings = onSnapshot(
       doc(firestore, 'whatsapp_settings', currentLibraryId),
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as WhatsAppSettings;
-          setWaSettings({
-            ...buildDefaultWhatsAppSettings(currentLibraryId),
+          setSettingsDoc({
+            ...buildDefaultNotificationSettings(currentLibraryId),
             ...data,
             id: currentLibraryId,
             libraryId: currentLibraryId,
+            templates:
+              Array.isArray(data.templates) && data.templates.length > 0
+                ? data.templates
+                : DEFAULT_NOTIFICATION_TEMPLATES.map((t) => ({ ...t })),
           });
         } else {
-          setWaSettings(buildDefaultWhatsAppSettings(currentLibraryId));
+          setSettingsDoc(buildDefaultNotificationSettings(currentLibraryId));
         }
       },
-      () => {
-        // non-blocking
-      }
+      () => {}
     );
 
-    const unsubPlatform = onSnapshot(
-      doc(firestore, 'platform_whatsapp_config', 'default'),
+    const unsubPortal = onSnapshot(
+      doc(firestore, 'student_portal_settings', currentLibraryId),
       (snap) => {
         if (snap.exists()) {
-          const pData = snap.data() as PlatformWhatsAppConfig;
-          if (Array.isArray(pData.templates) && pData.templates.length > 0) {
-            setPlatformTemplates(pData.templates);
-          }
+          const data = snap.data() as StudentPortalSettings;
+          setPortalSettings(data);
+          setAnnouncementDraft(data.announcementMessage || '');
+        } else {
+          setPortalSettings(null);
+          setAnnouncementDraft('');
         }
       },
-      () => {
-        // fallback to built-in defaults
-      }
-    );
-
-    const unsubLogs = onSnapshot(
-      query(collection(firestore, 'whatsapp_logs'), where('libraryId', '==', currentLibraryId)),
-      (snap) => {
-        const list: WhatsAppLog[] = [];
-        snap.forEach((d) => list.push({ id: d.id, ...(d.data() as Omit<WhatsAppLog, 'id'>) }));
-        list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        setLogs(list);
-      },
-      () => {
-        // non-blocking
-      }
+      () => {}
     );
 
     return () => {
       unsubSettings();
-      unsubPlatform();
-      unsubLogs();
+      unsubPortal();
     };
   }, [currentLibraryId]);
 
-  const existingSentEventKeys = useMemo(() => {
-    const keys = new Set<string>();
-    logs.forEach((l) => {
-      if (l.status === 'sent' && l.eventKey) keys.add(l.eventKey);
-    });
-    return keys;
-  }, [logs]);
-
-  const consentStats = useMemo(() => {
-    let consented = 0;
-    let withdrawn = 0;
-    let notAsked = 0;
-    students.forEach((s) => {
-      if (hasValidWhatsAppConsent(s)) consented += 1;
-      else if (s.whatsappConsentStatus === 'withdrawn') withdrawn += 1;
-      else notAsked += 1;
-    });
-    return { total: students.length, consented, withdrawn, notAsked };
-  }, [students]);
-
-  const stats = useMemo(() => {
-    let sent = 0;
-    let delivered = 0;
-    let failed = 0;
-    let skipped = 0;
-    logs.forEach((l) => {
-      if (l.status === 'sent') sent += 1;
-      if (l.deliveryStatus === 'delivered' || l.deliveryStatus === 'read') delivered += 1;
-      if (l.status === 'failed') failed += 1;
-      if (l.status === 'skipped') skipped += 1;
-    });
-    return { sent, delivered, failed, skipped, total: logs.length };
-  }, [logs]);
-
-  const failedLogs = useMemo(() => logs.filter((l) => l.status === 'failed'), [logs]);
-
-  const filteredHistoryLogs = useMemo(() => {
-    const q = historySearch.trim().toLowerCase();
-    return logs.filter((l) => {
-      if (historyFilter !== 'all' && l.status !== historyFilter) return false;
-      if (selectedStudentId !== 'all' && l.studentId !== selectedStudentId) return false;
-      if (!q) return true;
-      return (
-        (l.studentName || '').toLowerCase().includes(q) ||
-        (l.studentCode || '').toLowerCase().includes(q) ||
-        (l.mobile || '').toLowerCase().includes(q) ||
-        (l.messageBody || '').toLowerCase().includes(q) ||
-        (l.errorMessage || '').toLowerCase().includes(q)
-      );
-    });
-  }, [logs, historyFilter, historySearch, selectedStudentId]);
+  const templates = settingsDoc.templates || DEFAULT_NOTIFICATION_TEMPLATES;
 
   const resolveTemplate = (eventType: WhatsAppEventType, lang: 'en' | 'hi'): WhatsAppTemplate | undefined => {
     return (
-      platformTemplates.find((t) => t.eventType === eventType && t.language === lang && t.enabled) ||
-      platformTemplates.find((t) => t.eventType === eventType && t.enabled) ||
-      DEFAULT_WHATSAPP_TEMPLATES.find((t) => t.eventType === eventType && t.language === lang) ||
-      DEFAULT_WHATSAPP_TEMPLATES.find((t) => t.eventType === eventType)
+      templates.find((t) => t.eventType === eventType && t.language === lang && t.enabled) ||
+      templates.find((t) => t.eventType === eventType && t.enabled) ||
+      DEFAULT_NOTIFICATION_TEMPLATES.find((t) => t.eventType === eventType && t.language === lang) ||
+      DEFAULT_NOTIFICATION_TEMPLATES.find((t) => t.eventType === eventType)
     );
   };
 
-  // Compute due & expiry reminder queue using ONLY saved student mobile numbers & consent
-  const reminderPreview = useMemo(() => {
-    const today = getTodayIso();
-    const expiryTargets: { student: RRStudent; daysLeft: number; eventKey: string }[] = [];
-    const feeDueTargets: { student: RRStudent; eventKey: string }[] = [];
-    let skippedNoConsent = 0;
-    let alreadySentToday = 0;
+  const handleCopy = async (id: string, text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      notify(`${label} copied to clipboard.`, 'success');
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
+    } catch {
+      notify('Unable to copy text. Please select and copy manually.', 'error');
+    }
+  };
 
-    students.forEach((s) => {
-      const daysLeft = getDaysUntil(s.expiryDate);
-      const isExpiryMatch = daysLeft !== null && [7, 3, 1].includes(daysLeft);
-      const isFeeDue = Number(s.dueAmount || 0) > 0;
+  const buildStudentVars = (s: RRStudent) => ({
+    libraryName,
+    studentName: s.name,
+    studentId: s.studentId,
+    planName: s.planName,
+    seatNumber: s.allottedSeatNumber || 'Unassigned',
+    expiryDate: s.expiryDate || '—',
+    dueAmount: s.dueAmount || 0,
+    paidAmount: s.paidAmount || 0,
+  });
 
-      if (!isExpiryMatch && !isFeeDue) return;
-      if (!hasValidWhatsAppConsent(s)) {
-        skippedNoConsent += 1;
-        return;
-      }
-
-      if (isExpiryMatch && waSettings.schedule.autoExpiry !== false) {
-        const key = `membership_expiry_${s.id}_d${daysLeft}_${today}`;
-        if (existingSentEventKeys.has(key)) {
-          alreadySentToday += 1;
-        } else {
-          expiryTargets.push({ student: s, daysLeft: daysLeft as number, eventKey: key });
-        }
-      }
-
-      if (isFeeDue && waSettings.schedule.autoFeeDue !== false) {
-        const key = `fee_due_${s.id}_${today}`;
-        if (existingSentEventKeys.has(key)) {
-          alreadySentToday += 1;
-        } else {
-          feeDueTargets.push({ student: s, eventKey: key });
-        }
-      }
-    });
-
+  const buildPaymentVars = (p: RRPayment) => {
+    const matchedStudent = students.find((s) => s.id === p.studentId);
     return {
-      expiryTargets,
-      feeDueTargets,
-      totalEligible: expiryTargets.length + feeDueTargets.length,
-      skippedNoConsent,
-      alreadySentToday,
+      libraryName,
+      studentName: p.studentName,
+      studentId: p.studentCode,
+      planName: p.planName,
+      seatNumber: p.seatNumber || matchedStudent?.allottedSeatNumber || 'Unassigned',
+      paidAmount: p.netAmount ?? p.amount,
+      dueAmount: matchedStudent?.dueAmount ?? 0,
+      paymentDate: p.paymentDate,
+      receiptNumber: p.receiptNumber,
+      expiryDate: p.periodEnd || matchedStudent?.expiryDate || '—',
     };
-  }, [students, waSettings.schedule.autoExpiry, waSettings.schedule.autoFeeDue, existingSentEventKeys]);
+  };
 
-  // Announcement target preview
-  const announcementPreview = useMemo(() => {
-    const pool = students.filter((s) => {
-      if (announcementTarget === 'active') return s.status === 'active';
-      if (announcementTarget === 'expired') return s.status === 'expired';
-      return true;
-    });
-    const eligible = pool.filter((s) => hasValidWhatsAppConsent(s));
-    return {
-      poolCount: pool.length,
-      eligible,
-      skippedNoConsent: pool.length - eligible.length,
-    };
-  }, [students, announcementTarget]);
+  // Live Pending Fee Dues
+  const pendingFeeStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return students
+      .filter((s) => Number(s.dueAmount || 0) > 0)
+      .filter((s) => {
+        if (!q) return true;
+        return (
+          s.name.toLowerCase().includes(q) ||
+          s.studentId.toLowerCase().includes(q) ||
+          (s.mobile || '').includes(q) ||
+          (s.allottedSeatNumber || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => Number(b.dueAmount || 0) - Number(a.dueAmount || 0));
+  }, [students, searchQuery]);
 
-  const persistSettings = async (next: WhatsAppSettings, successMsg?: string) => {
+  const totalPendingAmount = useMemo(
+    () => students.reduce((sum, s) => sum + Math.max(0, Number(s.dueAmount || 0)), 0),
+    [students]
+  );
+
+  // Live Membership Expiry Alerts (within 7 days or already expired)
+  const expiryItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return students
+      .map((s) => ({ student: s, daysLeft: getDaysUntil(s.expiryDate) }))
+      .filter((item) => item.daysLeft !== null && (item.daysLeft <= 7 || item.student.status === 'expired'))
+      .filter((item) => {
+        const d = item.daysLeft as number;
+        if (expiryFilter === 'soon') return d >= 0 && d <= 7 && item.student.status !== 'expired';
+        if (expiryFilter === 'expired') return d < 0 || item.student.status === 'expired';
+        return true;
+      })
+      .filter(({ student: s }) => {
+        if (!q) return true;
+        return (
+          s.name.toLowerCase().includes(q) ||
+          s.studentId.toLowerCase().includes(q) ||
+          (s.mobile || '').includes(q) ||
+          (s.allottedSeatNumber || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => (a.daysLeft ?? 999) - (b.daysLeft ?? 999));
+  }, [students, searchQuery, expiryFilter]);
+
+  const expiringSoonCount = useMemo(
+    () =>
+      students.filter((s) => {
+        const d = getDaysUntil(s.expiryDate);
+        return d !== null && d >= 0 && d <= 7 && s.status !== 'expired';
+      }).length,
+    [students]
+  );
+
+  const expiredCount = useMemo(
+    () =>
+      students.filter((s) => {
+        const d = getDaysUntil(s.expiryDate);
+        return (d !== null && d < 0) || s.status === 'expired';
+      }).length,
+    [students]
+  );
+
+  // Recent payment alerts
+  const recentPayments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return [...payments]
+      .sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || ''))
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          (p.studentName || '').toLowerCase().includes(q) ||
+          (p.studentCode || '').toLowerCase().includes(q) ||
+          (p.receiptNumber || '').toLowerCase().includes(q) ||
+          (p.mobile || '').includes(q)
+        );
+      })
+      .slice(0, 60);
+  }, [payments, searchQuery]);
+
+  // Save internal announcement to Student Portal settings (100% free, zero external API)
+  const handleSaveAnnouncement = async (clear = false) => {
     if (!currentLibraryId || !canManage) return;
-    setSaving(true);
+    setSavingAnnouncement(true);
+    try {
+      const nextMessage = clear ? '' : announcementDraft.trim();
+      const payload: Partial<StudentPortalSettings> = {
+        id: currentLibraryId,
+        libraryId: currentLibraryId,
+        portalEnabled: portalSettings?.portalEnabled ?? true,
+        allowContactEditRequests: portalSettings?.allowContactEditRequests ?? true,
+        allowRenewalRequests: portalSettings?.allowRenewalRequests ?? true,
+        allowIdCardDownload: portalSettings?.allowIdCardDownload ?? true,
+        allowReceiptPrint: portalSettings?.allowReceiptPrint ?? true,
+        announcementMessage: nextMessage,
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(
+        doc(firestore, 'student_portal_settings', currentLibraryId),
+        sanitizeForFirestore(payload),
+        { merge: true }
+      );
+      if (clear) setAnnouncementDraft('');
+      notify(
+        clear
+          ? isHindi
+            ? 'लाइब्रेरी सूचना हटा दी गई।'
+            : 'Internal announcement cleared.'
+          : isHindi
+          ? 'सूचना छात्र पोर्टल पर प्रकाशित कर दी गई।'
+          : 'Announcement published to Student Portal.',
+        'success'
+      );
+    } catch (err: any) {
+      notify(err?.message || 'Failed to update announcement.', 'error');
+    } finally {
+      setSavingAnnouncement(false);
+    }
+  };
+
+  // Persist edited templates
+  const persistTemplates = async (nextTemplates: WhatsAppTemplate[], msg: string) => {
+    if (!currentLibraryId || !canManage) return;
+    setSavingTemplates(true);
     try {
       const payload: WhatsAppSettings = {
         id: currentLibraryId,
         libraryId: currentLibraryId,
-        enabled: next.enabled,
-        isConfigured: next.isConfigured,
-        apiVersion: next.apiVersion,
-        connectionStatus: next.connectionStatus,
-        schedule: next.schedule,
-        templates: next.templates,
+        enabled: true,
+        isConfigured: true,
+        apiVersion: 'in-app',
+        connectionStatus: 'connected',
+        schedule: settingsDoc.schedule,
+        templates: nextTemplates,
         updatedAt: new Date().toISOString(),
         updatedBy: currentUser?.displayName || 'Owner',
       };
       await setDoc(doc(firestore, 'whatsapp_settings', currentLibraryId), sanitizeForFirestore(payload));
-      setWaSettings(payload);
-      if (successMsg) notify(successMsg, 'success');
+      setSettingsDoc(payload);
+      notify(msg, 'success');
     } catch (err: any) {
-      notify(err?.message || 'Failed to save WhatsApp preference.', 'error');
+      notify(err?.message || 'Failed to save message templates.', 'error');
     } finally {
-      setSaving(false);
+      setSavingTemplates(false);
     }
   };
 
-  const handleToggleMaster = () => {
-    const nextEnabled = !waSettings.enabled;
-    persistSettings(
-      { ...waSettings, enabled: nextEnabled },
-      nextEnabled
-        ? isHindi
-          ? 'WhatsApp रिमाइंडर चालू कर दिए गए हैं।'
-          : 'WhatsApp reminders turned ON.'
-        : isHindi
-        ? 'WhatsApp रिमाइंडर बंद कर दिए गए हैं।'
-        : 'WhatsApp reminders turned OFF.'
-    );
-  };
-
-  const handleToggleEvent = (
-    key:
-      | 'autoFeeDue'
-      | 'autoExpiry'
-      | 'autoPaymentConfirm'
-      | 'autoReceipt'
-      | 'autoRenewal'
-      | 'autoRegistration'
-      | 'autoAnnouncements',
-    label: string
-  ) => {
-    const nextVal = !waSettings.schedule[key];
-    persistSettings(
-      {
-        ...waSettings,
-        schedule: {
-          ...waSettings.schedule,
-          [key]: nextVal,
-        },
-      },
-      `${label}: ${nextVal ? 'ON' : 'OFF'}`
-    );
-  };
-
-  const handleRunDueAndExpiryReminders = async () => {
-    if (!currentLibraryId) return;
-    if (!waSettings.enabled) {
-      notify(
-        isHindi ? 'पहले WhatsApp रिमाइंडर चालू करें।' : 'Turn ON WhatsApp Reminders first.',
-        'error'
-      );
-      return;
-    }
-    if (!serviceStatus?.serviceAvailable) {
-      notify(
-        serviceStatus?.statusLabel === 'paused_by_admin'
-          ? 'WhatsApp service is currently paused for your library.'
-          : 'WhatsApp service is pending activation by the platform administrator. No messages were sent.',
-        'error'
-      );
-      return;
-    }
-    if (reminderPreview.totalEligible === 0) {
-      notify(
-        isHindi
-          ? 'अभी भेजने के लिए कोई योग्य रिमाइंडर नहीं है।'
-          : 'No eligible reminders waiting to be sent today.',
-        'info'
-      );
-      return;
-    }
-
-    setSendingReminders(true);
-    let sent = 0;
-    let failed = 0;
-    let skipped = 0;
-    const localSentKeys = new Set(existingSentEventKeys);
-
-    try {
-      const expiryTpl = resolveTemplate('membership_expiry', preferredLang);
-      for (const item of reminderPreview.expiryTargets) {
-        const s = item.student;
-        const msg = renderWhatsAppTemplate(
-          expiryTpl?.body ||
-            'Hello {{studentName}}, your {{planName}} membership at {{libraryName}} expires on {{expiryDate}}.',
-          {
-            libraryName,
-            studentName: s.name,
-            studentId: s.studentId,
-            planName: s.planName,
-            seatNumber: s.allottedSeatNumber || 'Unassigned',
-            expiryDate: s.expiryDate,
-            dueAmount: s.dueAmount,
-          }
-        );
-        const res = await sendWhatsAppMessageAndLog({
-          libraryId: currentLibraryId,
-          studentId: s.id,
-          studentCode: s.studentId,
-          studentName: s.name,
-          mobile: s.mobile,
-          countryCode: s.countryCode || '+91',
-          whatsappConsent: s.whatsappConsent,
-          whatsappConsentStatus: s.whatsappConsentStatus,
-          eventType: 'membership_expiry',
-          eventKey: item.eventKey,
-          templateId: expiryTpl?.id,
-          templateName: expiryTpl?.name,
-          metaTemplateName: expiryTpl?.metaTemplateName,
-          language: expiryTpl?.language || preferredLang,
-          messageBody: msg,
-          mode: 'text',
-          existingEventKeys: localSentKeys,
-          sentBy: currentUser?.displayName || 'Owner',
-        });
-        if (res.ok) {
-          sent += 1;
-          localSentKeys.add(item.eventKey);
-        } else if (res.skipped) {
-          skipped += 1;
-        } else {
-          failed += 1;
-        }
-      }
-
-      const feeTpl = resolveTemplate('fee_due', preferredLang);
-      for (const item of reminderPreview.feeDueTargets) {
-        const s = item.student;
-        const msg = renderWhatsAppTemplate(
-          feeTpl?.body ||
-            'Dear {{studentName}}, your pending library fee of ₹{{dueAmount}} at {{libraryName}} is due. Please clear the payment soon.',
-          {
-            libraryName,
-            studentName: s.name,
-            studentId: s.studentId,
-            planName: s.planName,
-            seatNumber: s.allottedSeatNumber || 'Unassigned',
-            expiryDate: s.expiryDate,
-            dueAmount: s.dueAmount,
-          }
-        );
-        const res = await sendWhatsAppMessageAndLog({
-          libraryId: currentLibraryId,
-          studentId: s.id,
-          studentCode: s.studentId,
-          studentName: s.name,
-          mobile: s.mobile,
-          countryCode: s.countryCode || '+91',
-          whatsappConsent: s.whatsappConsent,
-          whatsappConsentStatus: s.whatsappConsentStatus,
-          eventType: 'fee_due',
-          eventKey: item.eventKey,
-          templateId: feeTpl?.id,
-          templateName: feeTpl?.name,
-          metaTemplateName: feeTpl?.metaTemplateName,
-          language: feeTpl?.language || preferredLang,
-          messageBody: msg,
-          mode: 'text',
-          existingEventKeys: localSentKeys,
-          sentBy: currentUser?.displayName || 'Owner',
-        });
-        if (res.ok) {
-          sent += 1;
-          localSentKeys.add(item.eventKey);
-        } else if (res.skipped) {
-          skipped += 1;
-        } else {
-          failed += 1;
-        }
-      }
-
-      await loadServiceStatus();
-      if (sent > 0 && failed === 0) {
-        notify(`Sent ${sent} WhatsApp reminder(s). Skipped: ${skipped}.`, 'success');
-      } else if (sent > 0 && failed > 0) {
-        notify(`Sent ${sent}, failed ${failed}, skipped ${skipped}. Check Failed Reports.`, 'info');
-      } else {
-        notify(`No reminders delivered. Failed: ${failed}, skipped: ${skipped}.`, 'error');
-      }
-    } finally {
-      setSendingReminders(false);
-    }
-  };
-
-  const handleSendAnnouncement = async (e: React.FormEvent) => {
+  const handleSaveTemplateModal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentLibraryId) return;
-    if (!announcementText.trim()) {
-      notify('Please enter your announcement message.', 'error');
+    if (!editingTemplate) return;
+    if (!editingTemplate.name.trim() || !editingTemplate.body.trim()) {
+      notify('Template name and message text are required.', 'error');
       return;
     }
-    if (!waSettings.enabled || waSettings.schedule.autoAnnouncements === false) {
-      notify('Turn ON WhatsApp Reminders and Announcements in Controls first.', 'error');
-      return;
-    }
-    if (!serviceStatus?.serviceAvailable) {
-      notify(
-        serviceStatus?.statusLabel === 'paused_by_admin'
-          ? 'WhatsApp service is currently paused for your library.'
-          : 'WhatsApp service is pending activation by the platform administrator. No messages were sent.',
-        'error'
-      );
-      return;
-    }
-    if (announcementPreview.eligible.length === 0) {
-      notify('No students with active WhatsApp consent match the selected audience.', 'error');
-      return;
-    }
-
-    setSendingAnnouncement(true);
-    let sent = 0;
-    let failed = 0;
-    let skipped = 0;
-    const today = getTodayIso();
-    const tpl = resolveTemplate('announcement', announcementLang);
-    const localSentKeys = new Set(existingSentEventKeys);
-
-    try {
-      for (const s of announcementPreview.eligible) {
-        const eventKey = `announcement_${s.id}_${today}_${announcementText.trim().slice(0, 24).replace(/\W+/g, '_')}`;
-        const msg = renderWhatsAppTemplate(
-          tpl?.body || 'Important Notice from {{libraryName}}: {{announcement}}',
-          {
-            libraryName,
-            studentName: s.name,
-            announcement: announcementText.trim(),
-          }
-        );
-        const res = await sendWhatsAppMessageAndLog({
-          libraryId: currentLibraryId,
-          studentId: s.id,
-          studentCode: s.studentId,
-          studentName: s.name,
-          mobile: s.mobile,
-          countryCode: s.countryCode || '+91',
-          whatsappConsent: s.whatsappConsent,
-          whatsappConsentStatus: s.whatsappConsentStatus,
-          eventType: 'announcement',
-          eventKey,
-          templateId: tpl?.id,
-          templateName: tpl?.name,
-          metaTemplateName: tpl?.metaTemplateName,
-          language: announcementLang,
-          messageBody: msg,
-          mode: 'text',
-          existingEventKeys: localSentKeys,
-          sentBy: currentUser?.displayName || 'Owner',
-        });
-        if (res.ok) {
-          sent += 1;
-          localSentKeys.add(eventKey);
-        } else if (res.skipped) {
-          skipped += 1;
-        } else {
-          failed += 1;
-        }
-      }
-
-      await loadServiceStatus();
-      if (sent > 0) {
-        setAnnouncementText('');
-      }
-      if (sent > 0 && failed === 0) {
-        notify(
-          `Announcement sent to ${sent} consented student(s). Skipped unconsented: ${announcementPreview.skippedNoConsent}.`,
-          'success'
-        );
-      } else if (sent > 0 && failed > 0) {
-        notify(`Sent ${sent}, failed ${failed}, skipped ${skipped}. Check Failed Reports.`, 'info');
-      } else {
-        notify(`Announcement failed (${failed} failed, ${skipped} skipped).`, 'error');
-      }
-    } finally {
-      setSendingAnnouncement(false);
-    }
+    const clean: WhatsAppTemplate = {
+      id: editingTemplate.id,
+      eventType: editingTemplate.eventType,
+      name: editingTemplate.name.trim(),
+      language: editingTemplate.language,
+      enabled: editingTemplate.enabled,
+      body: editingTemplate.body.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    const nextList = isNewTemplate
+      ? [...templates, clean]
+      : templates.map((t) => (t.id === clean.id ? clean : t));
+    await persistTemplates(nextList, 'Message template saved.');
+    setEditingTemplate(null);
+    setIsNewTemplate(false);
   };
 
-  const handleRetryFailedLog = async (log: WhatsAppLog) => {
-    if (!currentLibraryId || !log.studentId) {
-      notify('Cannot retry: student record link missing.', 'error');
-      return;
-    }
-    const student = students.find((s) => s.id === log.studentId);
-    if (!student) {
-      notify('Student record not found.', 'error');
-      return;
-    }
-    if (!hasValidWhatsAppConsent(student)) {
-      notify('Cannot retry: student does not have active WhatsApp consent.', 'error');
-      return;
-    }
-    if (!serviceStatus?.serviceAvailable) {
-      notify('WhatsApp service is not currently available.', 'error');
-      return;
-    }
-
-    setRetryingLogId(log.id);
-    try {
-      const res = await sendWhatsAppMessageAndLog({
-        libraryId: currentLibraryId,
-        studentId: student.id,
-        studentCode: student.studentId,
-        studentName: student.name,
-        mobile: student.mobile,
-        countryCode: student.countryCode || '+91',
-        whatsappConsent: student.whatsappConsent,
-        whatsappConsentStatus: student.whatsappConsentStatus,
-        eventType: log.eventType,
-        eventKey: log.eventKey,
-        templateId: log.templateId,
-        templateName: log.templateName,
-        language: log.language,
-        messageBody: log.messageBody,
-        mode: 'text',
-        existingEventKeys: existingSentEventKeys,
-        sentBy: `${currentUser?.displayName || 'Owner'} (Retry)`,
-      });
-
-      if (res.ok) {
-        notify(`Message delivered to ${student.name}.`, 'success');
-        await loadServiceStatus();
-      } else {
-        notify(res.error || 'Retry failed.', 'error');
-      }
-    } finally {
-      setRetryingLogId(null);
-    }
+  const handleDeleteTemplate = async (id: string) => {
+    const nextList = templates.filter((t) => t.id !== id);
+    await persistTemplates(nextList, 'Template deleted.');
   };
 
-  const toggleItems: {
-    key:
-      | 'autoFeeDue'
-      | 'autoExpiry'
-      | 'autoPaymentConfirm'
-      | 'autoReceipt'
-      | 'autoRenewal'
-      | 'autoRegistration'
-      | 'autoAnnouncements';
-    title: string;
-    subtitle: string;
-    icon: React.FC<{ className?: string }>;
-  }[] = [
+  const handleResetTemplates = async () => {
+    await persistTemplates(
+      DEFAULT_NOTIFICATION_TEMPLATES.map((t) => ({ ...t })),
+      'Default bilingual templates restored.'
+    );
+  };
+
+  const tabs: { id: AlertsTab; label: string; icon: React.FC<{ className?: string }>; badge?: number }[] = [
     {
-      key: 'autoFeeDue',
-      title: isHindi ? 'फीस बकाया रिमाइंडर' : 'Fee Reminder',
-      subtitle: isHindi
-        ? 'बकाया फीस वाले सहमति प्राप्त छात्रों को रिमाइंडर भेजें'
-        : 'Remind students with pending fees using their saved mobile number',
+      id: 'dues',
+      label: isHindi ? 'बकाया फीस' : 'Pending Fees',
       icon: IndianRupee,
+      badge: pendingFeeStudents.length || undefined,
     },
     {
-      key: 'autoExpiry',
-      title: isHindi ? 'मेंबरशिप समाप्ति रिमाइंडर' : 'Membership Expiry Reminder',
-      subtitle: isHindi
-        ? 'समाप्ति से 7, 3 और 1 दिन पहले स्वचालित सूचना'
-        : 'Alert students 7, 3, and 1 day before their membership expires',
+      id: 'expiry',
+      label: isHindi ? 'समाप्ति अलर्ट' : 'Expiry Alerts',
       icon: CalendarClock,
+      badge: expiryItems.length || undefined,
     },
     {
-      key: 'autoPaymentConfirm',
-      title: isHindi ? 'भुगतान पुष्टि संदेश' : 'Payment Confirmation',
-      subtitle: isHindi
-        ? 'फीस जमा होते ही तुरंत पुष्टि संदेश भेजें'
-        : 'Instantly confirm every recorded fee payment',
-      icon: CheckCircle2,
-    },
-    {
-      key: 'autoRenewal',
-      title: isHindi ? 'मेंबरशिप रिन्यूअल सूचना' : 'Membership Renewal',
-      subtitle: isHindi
-        ? 'प्लान रिन्यू होने पर नई वैधता तिथि भेजें'
-        : 'Send updated validity dates whenever a student renews',
-      icon: RefreshCw,
-    },
-    {
-      key: 'autoRegistration',
-      title: isHindi ? 'नया छात्र स्वागत संदेश' : 'New Student Welcome',
-      subtitle: isHindi
-        ? 'पंजीकरण के समय छात्र आईडी व सीट विवरण भेजें'
-        : 'Welcome newly registered consented students with ID & seat details',
-      icon: UserPlus,
-    },
-    {
-      key: 'autoReceipt',
-      title: isHindi ? 'भुगतान रसीद सूचना' : 'Payment Receipt Notice',
-      subtitle: isHindi
-        ? 'रसीद संख्या और भुगतान सारांश भेजें'
-        : 'Share receipt reference numbers after payments',
+      id: 'payments',
+      label: isHindi ? 'भुगतान सूचना' : 'Payments',
       icon: Receipt,
+      badge: recentPayments.length || undefined,
     },
     {
-      key: 'autoAnnouncements',
-      title: isHindi ? 'लाइब्रेरी सूचनाएँ / घोषणाएँ' : 'Announcements',
-      subtitle: isHindi
-        ? 'छुट्टी या जरूरी सूचनाएँ सभी सहमति प्राप्त छात्रों को भेजें'
-        : 'Allow sending important notices to opted-in students',
+      id: 'announcements',
+      label: isHindi ? 'घोषणाएँ' : 'Announcements',
       icon: Megaphone,
     },
+    {
+      id: 'templates',
+      label: isHindi ? 'मैसेज टेम्पलेट' : 'Message Templates',
+      icon: FileText,
+    },
   ];
-
-  const tabs: { id: OwnerWhatsAppTab; label: string; icon: React.FC<{ className?: string }>; badge?: number }[] = [
-    { id: 'controls', label: isHindi ? 'कंट्रोल / ऑन-ऑफ' : 'Controls', icon: SlidersHorizontal },
-    { id: 'send', label: isHindi ? 'रिमाइंडर व सूचना भेजें' : 'Send & Announcements', icon: Send, badge: reminderPreview.totalEligible || undefined },
-    { id: 'history', label: isHindi ? 'मैसेज हिस्ट्री' : 'Message History', icon: History, badge: logs.length || undefined },
-    { id: 'failed', label: isHindi ? 'विफल रिपोर्ट' : 'Failed Reports', icon: AlertTriangle, badge: failedLogs.length || undefined },
-  ];
-
-  const quotaPct =
-    serviceStatus && serviceStatus.monthlyLimit > 0
-      ? Math.min(100, Math.round((serviceStatus.usedThisMonth / serviceStatus.monthlyLimit) * 100))
-      : 0;
 
   return (
     <div className="space-y-5 pb-10">
@@ -746,144 +435,99 @@ export const WhatsAppNotificationsView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <MessageSquare className="w-5 h-5" />
+            <span className="p-2 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+              <Bell className="w-5 h-5" />
             </span>
-            {isHindi ? 'WhatsApp रिमाइंडर' : 'WhatsApp Reminders'}
+            {isHindi ? 'सूचनाएँ और रिमाइंडर' : 'Notifications & Alerts'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
             {isHindi
-              ? 'कोई तकनीकी सेटअप नहीं। केवल सहमति प्राप्त छात्रों के सेव किए गए मोबाइल नंबर पर स्वचालित संदेश भेजे जाते हैं।'
-              : 'Zero setup required. Automatic reminders are sent directly to opted-in students using their saved mobile numbers.'}
+              ? 'बकाया फीस, मेंबरशिप समाप्ति, भुगतान रसीद और छात्र पोर्टल घोषणाएँ एक ही जगह देखें — बिना किसी अतिरिक्त शुल्क के।'
+              : 'Track pending fees, upcoming expiries, recent payments, internal announcements, and copy-ready message templates inside LibraryPro.'}
           </p>
         </div>
-        <button
-          onClick={loadServiceStatus}
-          disabled={statusLoading}
-          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${statusLoading ? 'animate-spin' : ''}`} />
-          {isHindi ? 'स्थिति जांचें' : 'Refresh Status'}
-        </button>
-      </div>
 
-      {/* Zero-setup service status banner */}
-      <div
-        className={`rounded-2xl border p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3 ${
-          statusLoading && !serviceStatus
-            ? 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
-            : serviceStatus?.serviceAvailable
-            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60'
-            : serviceStatus?.statusLabel === 'paused_by_admin'
-            ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60'
-            : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60'
-        }`}
-      >
-        <div className="flex items-start gap-3">
-          {statusLoading && !serviceStatus ? (
-            <Loader2 className="w-5 h-5 text-slate-400 animate-spin mt-0.5 shrink-0" />
-          ) : serviceStatus?.serviceAvailable ? (
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-          ) : serviceStatus?.statusLabel === 'paused_by_admin' ? (
-            <XCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 mt-0.5 shrink-0" />
-          ) : (
-            <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-          )}
-          <div>
-            <p className="text-sm font-bold text-slate-900 dark:text-white">
-              {statusLoading && !serviceStatus
-                ? 'Checking WhatsApp service status...'
-                : serviceStatus?.serviceAvailable
-                ? isHindi
-                  ? 'WhatsApp सेवा सक्रिय और तैयार है'
-                  : 'WhatsApp Service Active & Ready'
-                : serviceStatus?.statusLabel === 'paused_by_admin'
-                ? isHindi
-                  ? 'एडमिन द्वारा अस्थायी रूप से रोका गया'
-                  : 'WhatsApp Service Paused by Admin'
-                : isHindi
-                ? 'सेवा सक्रियण लंबित है'
-                : 'WhatsApp Service Setup Pending'}
-            </p>
-            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-              {statusError
-                ? statusError
-                : serviceStatus?.serviceAvailable
-                ? isHindi
-                  ? `संदेश "${libraryName}" के नाम से स्वचालित रूप से भेजे जाते हैं।`
-                  : `Messages are automatically delivered on behalf of "${libraryName}". No configuration needed.`
-                : serviceStatus?.statusLabel === 'paused_by_admin'
-                ? 'Your library’s WhatsApp sending is currently paused. Please contact your platform administrator.'
-                : 'Central WhatsApp messaging is awaiting activation by the platform administrator. Real messages will start sending once activated.'}
-            </p>
-          </div>
+        {/* Template Language Switch */}
+        <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setTemplateLang('en')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              templateLang === 'en'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            English
+          </button>
+          <button
+            type="button"
+            onClick={() => setTemplateLang('hi')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              templateLang === 'hi'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            हिन्दी
+          </button>
         </div>
-
-        {serviceStatus && serviceStatus.monthlyLimit > 0 && (
-          <div className="md:w-60 shrink-0">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              <span>{isHindi ? 'मासिक उपयोग' : 'Monthly Usage'}</span>
-              <span>
-                {serviceStatus.usedThisMonth} / {serviceStatus.monthlyLimit}
-              </span>
-            </div>
-            <div className="w-full h-2 rounded-full bg-white/80 dark:bg-slate-900/60 overflow-hidden border border-slate-200/70 dark:border-slate-700/70">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  quotaPct >= 90 ? 'bg-rose-500' : quotaPct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
-                }`}
-                style={{ width: `${quotaPct}%` }}
-              />
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* KPI summary cards */}
+      {/* KPI Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {isHindi ? 'सहमति प्राप्त छात्र' : 'Consented Students'}
+              {isHindi ? 'कुल बकाया फीस' : 'Pending Fees'}
             </span>
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
+            <IndianRupee className="w-4 h-4 text-rose-500" />
           </div>
           <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1.5">
-            {consentStats.consented}
-            <span className="text-xs font-medium text-slate-400 ml-1">/ {consentStats.total}</span>
+            ₹{totalPendingAmount.toLocaleString('en-IN')}
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            {pendingFeeStudents.length} {isHindi ? 'छात्र' : 'student(s)'}
           </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {isHindi ? 'भेजे गए संदेश' : 'Messages Sent'}
-            </span>
-            <CheckCircle2 className="w-4 h-4 text-blue-500" />
-          </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1.5">{stats.sent}</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {isHindi ? 'विफल संदेश' : 'Failed Messages'}
-            </span>
-            <AlertTriangle className="w-4 h-4 text-rose-500" />
-          </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1.5">{stats.failed}</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {isHindi ? 'आज के रिमाइंडर' : 'Pending Today'}
+              {isHindi ? 'जल्द समाप्त (7 दिन)' : 'Expiring in 7 Days'}
             </span>
             <Clock className="w-4 h-4 text-amber-500" />
           </div>
           <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1.5">
-            {reminderPreview.totalEligible}
+            {expiringSoonCount}
           </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">{isHindi ? 'नवीनीकरण अलर्ट' : 'Renewal alerts'}</p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {isHindi ? 'समाप्त सदस्यताएँ' : 'Expired Members'}
+            </span>
+            <AlertTriangle className="w-4 h-4 text-rose-500" />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1.5">
+            {expiredCount}
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">{isHindi ? 'सक्रिय फॉलो-अप' : 'Needs follow-up'}</p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {isHindi ? 'हाल के भुगतान' : 'Recorded Payments'}
+            </span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1.5">
+            {payments.length}
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">{isHindi ? 'रसीद तैयार' : 'Receipts ready'}</p>
         </div>
       </div>
 
@@ -898,20 +542,14 @@ export const WhatsAppNotificationsView: React.FC = () => {
               onClick={() => setActiveTab(tab.id)}
               className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-t-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition border-b-2 ${
                 active
-                  ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400 bg-emerald-50/60 dark:bg-emerald-950/20'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/30'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
               <Icon className="w-4 h-4" />
               {tab.label}
               {tab.badge !== undefined && tab.badge > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    tab.id === 'failed'
-                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
                   {tab.badge}
                 </span>
               )}
@@ -920,488 +558,623 @@ export const WhatsAppNotificationsView: React.FC = () => {
         })}
       </div>
 
-      {/* TAB 1: SIMPLE ON/OFF CONTROLS */}
-      {activeTab === 'controls' && (
-        <div className="space-y-4">
-          {/* Master Toggle */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div
-                className={`p-2.5 rounded-xl ${
-                  waSettings.enabled
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : 'bg-slate-100 dark:bg-slate-700 text-slate-500'
-                }`}
-              >
-                <Bell className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  {isHindi ? 'WhatsApp रिमाइंडर (मास्टर स्विच)' : 'WhatsApp Reminders'}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {waSettings.enabled
-                    ? isHindi
-                      ? 'चालू — सभी सक्रिय प्रकार के संदेश केवल सहमति प्राप्त छात्रों को जाएंगे।'
-                      : 'ON — Enabled reminders will be sent only to students with active WhatsApp consent.'
-                    : isHindi
-                    ? 'बंद — फिलहाल कोई भी स्वचालित संदेश नहीं भेजा जाएगा।'
-                    : 'OFF — No automatic WhatsApp reminders will be sent.'}
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={handleToggleMaster}
-              disabled={!canManage || saving}
-              className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                waSettings.enabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
-              } disabled:opacity-60`}
-              aria-label="Toggle WhatsApp Reminders"
-            >
-              <span
-                className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
-                  waSettings.enabled ? 'translate-x-7' : 'translate-x-1'
-                }`}
-              />
-            </button>
+      {/* Search bar for list tabs */}
+      {(activeTab === 'dues' || activeTab === 'expiry' || activeTab === 'payments') && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                isHindi ? 'नाम, छात्र आईडी, मोबाइल या सीट से खोजें...' : 'Search by student name, ID, mobile, seat, or receipt...'
+              }
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+            />
           </div>
-
-          {/* Language Preference */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold text-slate-900 dark:text-white">
-                {isHindi ? 'पसंदीदा संदेश भाषा' : 'Preferred Message Language'}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isHindi
-                  ? 'रिमाइंडर और रिन्यूअल संदेश भेजने की डिफ़ॉल्ट भाषा चुनें।'
-                  : 'Used when sending due/expiry reminders.'}
-              </p>
-            </div>
-            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-1 bg-slate-50 dark:bg-slate-900/50 self-start">
-              <button
-                onClick={() => setPreferredLang('en')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  preferredLang === 'en'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                English
-              </button>
-              <button
-                onClick={() => setPreferredLang('hi')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  preferredLang === 'hi'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                हिन्दी
-              </button>
-            </div>
-          </div>
-
-          {/* Simple ON/OFF Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-            {toggleItems.map((item) => {
-              const Icon = item.icon;
-              const isOn = waSettings.schedule[item.key] !== false;
-              return (
-                <div
-                  key={item.key}
-                  className={`rounded-2xl border p-4 flex items-center justify-between gap-3 transition ${
-                    waSettings.enabled && isOn
-                      ? 'bg-white dark:bg-slate-800 border-emerald-200/80 dark:border-emerald-800/50'
-                      : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700'
+          {activeTab === 'expiry' && (
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 self-start">
+              {(
+                [
+                  { id: 'all', label: isHindi ? 'सभी' : 'All' },
+                  { id: 'soon', label: isHindi ? '7 दिन में' : 'Expiring Soon' },
+                  { id: 'expired', label: isHindi ? 'समाप्त' : 'Expired' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setExpiryFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    expiryFilter === f.id
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <span
-                      className={`p-2 rounded-xl shrink-0 ${
-                        waSettings.enabled && isOn
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-slate-200/70 dark:bg-slate-700 text-slate-500'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{item.title}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                        {item.subtitle}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => handleToggleEvent(item.key, item.title)}
-                    disabled={!canManage || saving || !waSettings.enabled}
-                    className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                      waSettings.enabled && isOn ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
-                    } disabled:opacity-50`}
-                    aria-label={`Toggle ${item.title}`}
-                  >
-                    <span
-                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                        waSettings.enabled && isOn ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 p-3.5 text-xs text-blue-800 dark:text-blue-200 flex items-start gap-2.5">
-            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-            <p>
-              Students provide WhatsApp consent during registration and can withdraw it anytime from their Student
-              Portal. You can also update a student’s mobile number or consent status directly in the{' '}
-              <strong>Students</strong> directory.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: SEND REMINDERS & ANNOUNCEMENTS */}
-      {activeTab === 'send' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
-          {/* One-Click Due & Expiry Reminder Runner */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 flex flex-col gap-4">
-            <div className="flex items-start gap-3">
-              <span className="p-2.5 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                <CalendarClock className="w-5 h-5" />
-              </span>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {isHindi ? 'बकाया फीस व समाप्ति रिमाइंडर भेजें' : 'Due & Expiry Reminders'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Automatically checks memberships expiring in 7, 3, or 1 day and pending fee dues. Uses each student’s
-                  saved mobile number.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 p-3">
-                <span className="text-slate-500 dark:text-slate-400">Expiry Alerts (7/3/1d)</span>
-                <p className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
-                  {reminderPreview.expiryTargets.length}
-                </p>
-              </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 p-3">
-                <span className="text-slate-500 dark:text-slate-400">Pending Fee Alerts</span>
-                <p className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
-                  {reminderPreview.feeDueTargets.length}
-                </p>
-              </div>
-            </div>
-
-            <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1">
-              <p>
-                • <strong>{reminderPreview.alreadySentToday}</strong> reminder(s) already sent today (duplicate
-                prevention active).
-              </p>
-              <p>
-                • <strong>{reminderPreview.skippedNoConsent}</strong> student(s) skipped (no active WhatsApp consent).
-              </p>
-            </div>
-
-            <button
-              onClick={handleRunDueAndExpiryReminders}
-              disabled={sendingReminders || !canManage || reminderPreview.totalEligible === 0 || !serviceStatus?.serviceAvailable}
-              className="mt-auto w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition disabled:opacity-50"
-            >
-              {sendingReminders ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Sending Reminders...
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  Send {reminderPreview.totalEligible} Eligible Reminder(s)
-                </>
-              )}
-            </button>
-            {!serviceStatus?.serviceAvailable && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 text-center">
-                Sending is disabled until the central WhatsApp service is active.
-              </p>
-            )}
-          </div>
-
-          {/* Broadcast Announcement */}
-          <form
-            onSubmit={handleSendAnnouncement}
-            className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 flex flex-col gap-4"
-          >
-            <div className="flex items-start gap-3">
-              <span className="p-2.5 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400">
-                <Megaphone className="w-5 h-5" />
-              </span>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {isHindi ? 'महत्वपूर्ण लाइब्रेरी सूचना भेजें' : 'Library Announcement'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Broadcast holiday notices, timing changes, or important alerts to opted-in students.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Audience
-                </label>
-                <select
-                  value={announcementTarget}
-                  onChange={(e) => setAnnouncementTarget(e.target.value as 'active' | 'all' | 'expired')}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
-                >
-                  <option value="active">Active Students</option>
-                  <option value="all">All Students</option>
-                  <option value="expired">Expired Students</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Language
-                </label>
-                <select
-                  value={announcementLang}
-                  onChange={(e) => setAnnouncementLang(e.target.value as 'en' | 'hi')}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
-                >
-                  <option value="en">English</option>
-                  <option value="hi">हिन्दी</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Announcement Message
-              </label>
-              <textarea
-                rows={4}
-                value={announcementText}
-                onChange={(e) => setAnnouncementText(e.target.value)}
-                placeholder={
-                  isHindi
-                    ? 'उदाहरण: कल रविवार को लाइब्रेरी सुबह 8 बजे खुलेगी।'
-                    : 'e.g., Library timings tomorrow will be 8:00 AM to 9:00 PM.'
-                }
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white resize-none"
-              />
-            </div>
-
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-emerald-500" />
-                Will send to <strong>{announcementPreview.eligible.length}</strong> opted-in student(s)
-              </span>
-              {announcementPreview.skippedNoConsent > 0 && (
-                <span>{announcementPreview.skippedNoConsent} skipped (no consent)</span>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={sendingAnnouncement || !canManage || !announcementText.trim() || !serviceStatus?.serviceAvailable}
-              className="mt-auto w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition disabled:opacity-50"
-            >
-              {sendingAnnouncement ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Sending Announcement...
-                </>
-              ) : (
-                <>
-                  <Megaphone className="w-4 h-4" />
-                  Send Announcement
-                </>
-              )}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* TAB 3: MESSAGE HISTORY */}
-      {activeTab === 'history' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex flex-col md:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={historySearch}
-                onChange={(e) => setHistorySearch(e.target.value)}
-                placeholder="Search student, mobile, message..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
-              />
-            </div>
-            <select
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
-            >
-              <option value="all">All Students</option>
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.studentId})
-                </option>
-              ))}
-            </select>
-            <select
-              value={historyFilter}
-              onChange={(e) => setHistoryFilter(e.target.value as any)}
-              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
-            >
-              <option value="all">All Status</option>
-              <option value="sent">Sent</option>
-              <option value="failed">Failed</option>
-              <option value="skipped">Skipped</option>
-            </select>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] uppercase">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Student</th>
-                  <th className="px-4 py-3 font-semibold">Saved Mobile</th>
-                  <th className="px-4 py-3 font-semibold">Type</th>
-                  <th className="px-4 py-3 font-semibold">Status</th>
-                  <th className="px-4 py-3 font-semibold">Message</th>
-                  <th className="px-4 py-3 font-semibold">Date & Time</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-700/70">
-                {filteredHistoryLogs.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-slate-400 text-sm">
-                      No WhatsApp message logs found yet.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredHistoryLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-700/20">
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900 dark:text-white">{log.studentName || '—'}</p>
-                        <p className="text-[11px] text-slate-400">{log.studentCode || ''}</p>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">
-                        {formatStoredMobile(log.mobile)}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
-                        {WHATSAPP_EVENT_LABELS[log.eventType]?.[isHindi ? 'hi' : 'en'] || log.eventType}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            log.status === 'sent'
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                              : log.status === 'failed'
-                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
-                              : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {log.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 max-w-xs">
-                        <p className="text-xs text-slate-700 dark:text-slate-300 line-clamp-2">{log.messageBody}</p>
-                        {log.errorMessage && (
-                          <p className="text-[11px] text-rose-500 mt-0.5 line-clamp-1">{log.errorMessage}</p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">
-                        {log.createdAt ? new Date(log.createdAt).toLocaleString() : '—'}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: FAILED REPORTS */}
-      {activeTab === 'failed' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {isHindi ? 'विफल संदेश रिपोर्ट' : 'Failed Message Reports'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Review delivery errors and retry once resolved. Only consented students can be retried.
-              </p>
-            </div>
-            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400">
-              {failedLogs.length} failed
-            </span>
-          </div>
-
-          {failedLogs.length === 0 ? (
-            <div className="p-10 text-center">
-              <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">No failed messages</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                All attempted WhatsApp notifications are clear.
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-700/70">
-              {failedLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-slate-900 dark:text-white">
-                        {log.studentName || 'Unknown Student'}
-                      </span>
-                      <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                        {formatStoredMobile(log.mobile)}
-                      </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-semibold">
-                        {WHATSAPP_EVENT_LABELS[log.eventType]?.en || log.eventType}
-                      </span>
-                      {log.retryCount ? (
-                        <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
-                          Retries: {log.retryCount}
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-rose-600 dark:text-rose-400 mt-1 font-medium">
-                      {log.errorMessage || 'Message delivery failed.'}
-                    </p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      {log.createdAt ? new Date(log.createdAt).toLocaleString() : '—'}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => handleRetryFailedLog(log)}
-                    disabled={retryingLogId === log.id || !canManage || !serviceStatus?.serviceAvailable}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 text-xs font-semibold text-slate-700 dark:text-slate-200 transition disabled:opacity-50 shrink-0"
-                  >
-                    {retryingLogId === log.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    )}
-                    Retry
-                  </button>
-                </div>
+                  {f.label}
+                </button>
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 1: PENDING FEES */}
+      {activeTab === 'dues' && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          {pendingFeeStudents.length === 0 ? (
+            <div className="p-10 text-center">
+              <CheckCircle2 className="w-9 h-9 text-emerald-500 mx-auto mb-2" />
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                {isHindi ? 'कोई बकाया फीस नहीं है!' : 'All caught up — no pending fees!'}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {isHindi ? 'सभी छात्रों की फीस जमा है।' : 'Every matching student has a zero balance.'}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm min-w-[680px]">
+                <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] uppercase">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Student</th>
+                    <th className="px-4 py-3 font-semibold">Saved Mobile</th>
+                    <th className="px-4 py-3 font-semibold">Plan / Seat</th>
+                    <th className="px-4 py-3 font-semibold">Due Amount</th>
+                    <th className="px-4 py-3 font-semibold">Expiry Date</th>
+                    <th className="px-4 py-3 font-semibold text-right">Quick Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/70">
+                  {pendingFeeStudents.map((s) => {
+                    const tpl = resolveTemplate('fee_due', templateLang);
+                    const msgText = renderMessageTemplate(
+                      tpl?.body || 'Dear {{studentName}}, pending fee ₹{{dueAmount}} at {{libraryName}}.',
+                      buildStudentVars(s)
+                    );
+                    const copyKey = `due_${s.id}`;
+                    return (
+                      <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-700/20">
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-slate-900 dark:text-white">{s.name}</p>
+                          <p className="text-[11px] text-slate-400 font-mono">{s.studentId}</p>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">
+                          {formatStoredMobile(s.mobile, s.countryCode)}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                          <p className="font-medium">{s.planName}</p>
+                          <p className="text-[11px] text-slate-400">Seat: {s.allottedSeatNumber || 'Unassigned'}</p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold text-xs">
+                            ₹{Number(s.dueAmount || 0).toLocaleString('en-IN')}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                          {s.expiryDate || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            {s.mobile && (
+                              <a
+                                href={`tel:${s.countryCode || '+91'}${s.mobile}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                Call
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(copyKey, msgText, 'Fee reminder')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                            >
+                              {copiedId === copyKey ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                              {copiedId === copyKey ? 'Copied' : 'Copy Text'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: EXPIRY ALERTS */}
+      {activeTab === 'expiry' && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          {expiryItems.length === 0 ? (
+            <div className="p-10 text-center">
+              <CheckCircle2 className="w-9 h-9 text-emerald-500 mx-auto mb-2" />
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                {isHindi ? 'कोई समाप्ति अलर्ट नहीं है।' : 'No membership expiry alerts found.'}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {isHindi ? 'कोई भी सदस्यता अगले 7 दिनों में समाप्त नहीं हो रही।' : 'No matching memberships are expiring within 7 days.'}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm min-w-[680px]">
+                <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] uppercase">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Student</th>
+                    <th className="px-4 py-3 font-semibold">Saved Mobile</th>
+                    <th className="px-4 py-3 font-semibold">Plan / Seat</th>
+                    <th className="px-4 py-3 font-semibold">Expiry Date</th>
+                    <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 font-semibold text-right">Quick Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/70">
+                  {expiryItems.map(({ student: s, daysLeft }) => {
+                    const isExpired = (daysLeft !== null && daysLeft < 0) || s.status === 'expired';
+                    const tpl = resolveTemplate('membership_expiry', templateLang);
+                    const msgText = renderMessageTemplate(
+                      tpl?.body ||
+                        'Hello {{studentName}}, your {{planName}} membership at {{libraryName}} expires on {{expiryDate}}.',
+                      buildStudentVars(s)
+                    );
+                    const copyKey = `exp_${s.id}`;
+                    return (
+                      <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-700/20">
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-slate-900 dark:text-white">{s.name}</p>
+                          <p className="text-[11px] text-slate-400 font-mono">{s.studentId}</p>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">
+                          {formatStoredMobile(s.mobile, s.countryCode)}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                          <p className="font-medium">{s.planName}</p>
+                          <p className="text-[11px] text-slate-400">Seat: {s.allottedSeatNumber || 'Unassigned'}</p>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-medium text-slate-700 dark:text-slate-200">
+                          {s.expiryDate || '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                              isExpired
+                                ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                                : (daysLeft ?? 7) <= 1
+                                ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                                : (daysLeft ?? 7) <= 3
+                                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                                : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                            }`}
+                          >
+                            {isExpired
+                              ? 'Expired'
+                              : daysLeft === 0
+                              ? 'Expires Today'
+                              : `${daysLeft} day(s) left`}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            {s.mobile && (
+                              <a
+                                href={`tel:${s.countryCode || '+91'}${s.mobile}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                Call
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(copyKey, msgText, 'Expiry reminder')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                            >
+                              {copiedId === copyKey ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                              {copiedId === copyKey ? 'Copied' : 'Copy Text'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: RECENT PAYMENT NOTIFICATIONS */}
+      {activeTab === 'payments' && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          {recentPayments.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              {isHindi ? 'अभी कोई भुगतान रिकॉर्ड नहीं है।' : 'No payment records found yet.'}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm min-w-[680px]">
+                <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] uppercase">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Receipt</th>
+                    <th className="px-4 py-3 font-semibold">Student</th>
+                    <th className="px-4 py-3 font-semibold">Amount</th>
+                    <th className="px-4 py-3 font-semibold">Method</th>
+                    <th className="px-4 py-3 font-semibold">Date</th>
+                    <th className="px-4 py-3 font-semibold text-right">Copy Confirmation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/70">
+                  {recentPayments.map((p) => {
+                    const tpl = resolveTemplate('payment_confirmation', templateLang);
+                    const msgText = renderMessageTemplate(
+                      tpl?.body ||
+                        'Thank you {{studentName}}! Received ₹{{paidAmount}} on {{paymentDate}} at {{libraryName}}. Receipt: {{receiptNumber}}.',
+                      buildPaymentVars(p)
+                    );
+                    const copyKey = `pay_${p.id}`;
+                    return (
+                      <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-700/20">
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                          {p.receiptNumber}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-slate-900 dark:text-white">{p.studentName}</p>
+                          <p className="text-[11px] text-slate-400 font-mono">{p.studentCode}</p>
+                        </td>
+                        <td className="px-4 py-3 font-bold text-emerald-600 dark:text-emerald-400">
+                          ₹{Number(p.netAmount ?? p.amount).toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-4 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          {p.paymentMethod}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                          {p.paymentDate}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(copyKey, msgText, 'Payment confirmation')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                          >
+                            {copiedId === copyKey ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedId === copyKey ? 'Copied' : 'Copy Receipt'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: FREE INTERNAL ANNOUNCEMENTS */}
+      {activeTab === 'announcements' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="p-2.5 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                <Megaphone className="w-5 h-5" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  {isHindi ? 'छात्र पोर्टल घोषणा' : 'Internal Library Announcement'}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isHindi
+                    ? 'यहाँ से प्रकाशित सूचना सभी छात्रों को उनके Student Portal में तुरंत दिखाई देगी।'
+                    : 'Published notices appear instantly inside the Student Portal for all your students.'}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                {isHindi ? 'सूचना संदेश' : 'Announcement Message'}
+              </label>
+              <textarea
+                rows={5}
+                value={announcementDraft}
+                onChange={(e) => setAnnouncementDraft(e.target.value)}
+                placeholder={
+                  isHindi
+                    ? 'उदाहरण: कल रविवार को लाइब्रेरी सुबह 8 बजे से रात 9 बजे तक खुली रहेगी।'
+                    : 'e.g., Library timings tomorrow will be 8:00 AM to 9:00 PM.'
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white resize-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleSaveAnnouncement(false)}
+                disabled={savingAnnouncement || !canManage || !announcementDraft.trim()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold disabled:opacity-50"
+              >
+                {savingAnnouncement ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                {isHindi ? 'पोर्टल पर प्रकाशित करें' : 'Publish to Student Portal'}
+              </button>
+
+              {announcementDraft.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const tpl = resolveTemplate('announcement', templateLang);
+                    const formatted = renderMessageTemplate(
+                      tpl?.body || 'Important Notice from {{libraryName}}: {{announcement}}',
+                      { libraryName, announcement: announcementDraft.trim() }
+                    );
+                    handleCopy('ann_copy', formatted, 'Announcement text');
+                  }}
+                  className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                >
+                  {copiedId === 'ann_copy' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  {isHindi ? 'कॉपी करें' : 'Copy Notice'}
+                </button>
+              )}
+
+              {portalSettings?.announcementMessage && (
+                <button
+                  type="button"
+                  onClick={() => handleSaveAnnouncement(true)}
+                  disabled={savingAnnouncement || !canManage}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-xs sm:text-sm font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-5 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              {isHindi ? 'लाइव पोर्टल प्रीव्यू' : 'Live Student Portal Banner Preview'}
+            </h3>
+            {portalSettings?.announcementMessage ? (
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2.5">
+                <Megaphone className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <div>
+                  <p className="font-bold text-xs uppercase tracking-wider text-amber-700 mb-0.5">
+                    {libraryName} Notice
+                  </p>
+                  <p className="whitespace-pre-wrap">{portalSettings.announcementMessage}</p>
+                </div>
+              </div>
+            ) : (
+              <div className="p-6 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
+                No active announcement published right now.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: REUSABLE MESSAGE TEMPLATES */}
+      {activeTab === 'templates' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              {isHindi
+                ? 'अपने स्वयं के संदेश टेम्पलेट सहेजें और किसी भी छात्र के लिए एक क्लिक में कॉपी करें।'
+                : 'Customize free bilingual message templates used for one-click copying in Pending Fees, Expiry Alerts, and Payments.'}
+            </p>
+            {canManage && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetTemplates}
+                  disabled={savingTemplates}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Defaults
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNewTemplate(true);
+                    setEditingTemplate({
+                      id: `tpl_${Date.now()}`,
+                      eventType: 'fee_due',
+                      name: '',
+                      language: templateLang,
+                      enabled: true,
+                      body: '',
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  New Template
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {templates.map((tpl) => (
+              <div
+                key={tpl.id}
+                className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 flex flex-col gap-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">{tpl.name}</p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                        {NOTIFICATION_EVENT_LABELS[tpl.eventType]?.[isHindi ? 'hi' : 'en'] || tpl.eventType}
+                      </span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 uppercase">
+                        {tpl.language}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(tpl.id, tpl.body, 'Template')}
+                      className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500"
+                      title="Copy template"
+                    >
+                      {copiedId === tpl.id ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                    {canManage && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsNewTemplate(false);
+                            setEditingTemplate({ ...tpl });
+                          }}
+                          className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500"
+                          title="Edit template"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTemplate(tpl.id)}
+                          className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600"
+                          title="Delete template"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <p className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/60 rounded-xl p-3 border border-slate-100 dark:border-slate-700/60 whitespace-pre-wrap">
+                  {tpl.body}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Template Edit Modal */}
+      {editingTemplate && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveTemplateModal}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-lg w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {isNewTemplate ? 'New Message Template' : 'Edit Message Template'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingTemplate(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Template Name *
+                </label>
+                <input
+                  type="text"
+                  value={editingTemplate.name}
+                  onChange={(e) => setEditingTemplate({ ...editingTemplate, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Category
+                </label>
+                <select
+                  value={editingTemplate.eventType}
+                  onChange={(e) =>
+                    setEditingTemplate({ ...editingTemplate, eventType: e.target.value as WhatsAppEventType })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+                >
+                  {(Object.keys(NOTIFICATION_EVENT_LABELS) as WhatsAppEventType[]).map((ev) => (
+                    <option key={ev} value={ev}>
+                      {NOTIFICATION_EVENT_LABELS[ev].en}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Language</label>
+              <select
+                value={editingTemplate.language}
+                onChange={(e) =>
+                  setEditingTemplate({ ...editingTemplate, language: e.target.value as 'en' | 'hi' })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+              >
+                <option value="en">English</option>
+                <option value="hi">Hindi</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Message Text *
+              </label>
+              <textarea
+                rows={4}
+                value={editingTemplate.body}
+                onChange={(e) => setEditingTemplate({ ...editingTemplate, body: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {TEMPLATE_VARS.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setEditingTemplate({ ...editingTemplate, body: `${editingTemplate.body} ${v}` })}
+                    className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-[10px] font-mono text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100"
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingTemplate(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingTemplates}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {savingTemplates ? 'Saving...' : 'Save Template'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

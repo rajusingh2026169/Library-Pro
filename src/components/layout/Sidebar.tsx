@@ -156,8 +156,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'whatsapp' as NavigationTab,
-      label: isHindi ? 'व्हाट्सएप रिमाइंडर (WhatsApp)' : 'WhatsApp Notifications',
-      subtitle: isHindi ? 'ऑटो रिमाइंडर व API' : 'Auto Reminders & API',
+      label: isHindi ? 'सूचनाएँ और रिमाइंडर' : 'Notifications & Alerts',
+      subtitle: isHindi ? 'फीस, समाप्ति व घोषणा' : 'Dues, Expiry & Notices',
       icon: MessageSquare,
       badge: null,
     },

@@ -278,7 +278,7 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Mobile Number (WhatsApp / SMS) *
+                  Mobile Number *
                 </label>
                 <div className="flex gap-1.5">
                   <select
@@ -620,22 +620,22 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
             )}
           </div>
 
-          {/* WhatsApp Notification Consent */}
-          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+          {/* Notification Preference */}
+          <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2">
             <label className="flex items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={whatsappConsent}
                 onChange={(e) => setWhatsappConsent(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                className="mt-0.5 w-4 h-4 rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
               />
               <div className="text-xs leading-relaxed">
-                <span className="font-bold text-emerald-950 flex items-center gap-1.5">
-                  <MessageSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  WhatsApp Notification Consent (व्हाट्सएप सूचना सहमति)
+                <span className="font-bold text-indigo-950 flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  Library Notification Preference (सूचना सहमति)
                 </span>
-                <p className="text-[11px] text-emerald-800 mt-0.5">
-                  I agree to receive automated WhatsApp updates on the registered mobile number above for <strong>fee reminders</strong>, <strong>payment confirmations</strong>, <strong>membership expiry alerts</strong>, and <strong>important library announcements</strong>. Consent is optional and can be withdrawn anytime from the Student Portal or library desk.
+                <p className="text-[11px] text-indigo-800 mt-0.5">
+                  Save preference to receive <strong>fee reminders</strong>, <strong>payment confirmations</strong>, <strong>membership expiry alerts</strong>, and <strong>important library announcements</strong> via the library desk or Student Portal. Optional and can be updated anytime.
                 </p>
               </div>
             </label>

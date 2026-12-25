@@ -12,7 +12,6 @@ import {
 } from '../types/readingRoom';
 import { calculatePricingBreakdown } from '../lib/pricing';
 import { getCanonicalPhoneKey, normalizeMobileNumber } from '../lib/phone';
-import { triggerAutoWhatsAppEvent } from '../services/whatsappService';
 import {
   auth,
   firestore,
@@ -632,40 +631,6 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       }
       if (generatedReceipt) {
         setPayments((prev) => [generatedReceipt!, ...prev]);
-      }
-
-      // Non-blocking automatic WhatsApp welcome notification (strictly consent-gated)
-      if (newStudent.whatsappConsent) {
-        void triggerAutoWhatsAppEvent({
-          libraryId: libId,
-          libraryName: currentLibrary?.name || 'Library',
-          student: newStudent,
-          eventType: 'registration_confirmation',
-          eventKey: `reg_${libId}_${newStudent.id}`,
-          vars: {
-            studentId: newStudent.studentId,
-            planName: newStudent.planName,
-            seatNumber: newStudent.allottedSeatNumber || 'Unassigned',
-            expiryDate: newStudent.expiryDate,
-          },
-        });
-      }
-
-      if (generatedReceipt && newStudent.whatsappConsent) {
-        void triggerAutoWhatsAppEvent({
-          libraryId: libId,
-          libraryName: currentLibrary?.name || 'Library',
-          student: newStudent,
-          eventType: 'payment_confirmation',
-          eventKey: `pay_${libId}_${generatedReceipt.id}`,
-          vars: {
-            paidAmount: generatedReceipt.amount,
-            dueAmount: newStudent.dueAmount,
-            paymentDate: generatedReceipt.paymentDate,
-            receiptNumber: generatedReceipt.receiptNumber,
-            planName: newStudent.planName,
-          },
-        });
       }
 
       return { success: true, student: newStudent, receipt: generatedReceipt };
@@ -1305,37 +1270,6 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       setStudents((prev) =>
         prev.map((s) => (s.id === student.id ? updatedStudentObj : s))
       );
-
-      // Non-blocking automatic WhatsApp payment & renewal notifications (consent-gated)
-      if (updatedStudentObj.whatsappConsent && updatedStudentObj.whatsappConsentStatus !== 'withdrawn') {
-        void triggerAutoWhatsAppEvent({
-          libraryId: libId,
-          libraryName: currentLibrary?.name || 'Library',
-          student: updatedStudentObj,
-          eventType: 'payment_confirmation',
-          eventKey: `pay_${libId}_${receipt.id}`,
-          vars: {
-            paidAmount: receipt.amount,
-            dueAmount: updatedStudentObj.dueAmount,
-            paymentDate: receipt.paymentDate,
-            receiptNumber: receipt.receiptNumber,
-            planName: plan.name,
-            expiryDate: newExpiry,
-          },
-        });
-        void triggerAutoWhatsAppEvent({
-          libraryId: libId,
-          libraryName: currentLibrary?.name || 'Library',
-          student: updatedStudentObj,
-          eventType: 'membership_renewal',
-          eventKey: `renew_${libId}_${receipt.id}`,
-          vars: {
-            planName: plan.name,
-            expiryDate: newExpiry,
-            receiptNumber: receipt.receiptNumber,
-          },
-        });
-      }
 
       return { success: true, receipt };
     } catch (err: any) {

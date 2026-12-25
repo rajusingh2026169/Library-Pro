@@ -100,11 +100,11 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       });
       showNotice(
         grant
-          ? 'WhatsApp notifications enabled for your registered mobile number.'
-          : 'WhatsApp notification consent withdrawn. You will no longer receive WhatsApp reminders.'
+          ? 'Library alert preference enabled for your registered mobile number.'
+          : 'Library alert preference turned off.'
       );
     } catch (err: any) {
-      showNotice(err?.message || 'Unable to update WhatsApp preference.', 'error');
+      showNotice(err?.message || 'Unable to update notification preference.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -882,22 +882,22 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
         {/* TAB: RENEWAL & PROFILE REQUESTS */}
         {activeTab === 'requests' && student && (
           <div className="space-y-5">
-            {/* WhatsApp Notification Consent Preference */}
+            {/* Library Notification Preference */}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                   <MessageSquare className="w-4 h-4 text-emerald-600" />
-                  WhatsApp Notification Consent
+                  Library Notification Preferences
                 </h2>
                 <p className="text-xs text-slate-500">
                   Registered Mobile: <span className="font-mono font-bold text-slate-700">{student.countryCode || '+91'} {student.mobile}</span>
                 </p>
                 <p className="text-[11px] text-slate-500">
                   {student.whatsappConsent && student.whatsappConsentStatus !== 'withdrawn'
-                    ? `Consent active${student.whatsappConsentAt ? ` since ${new Date(student.whatsappConsentAt).toLocaleString('en-IN')}` : ''}.`
+                    ? `Alerts enabled${student.whatsappConsentAt ? ` since ${new Date(student.whatsappConsentAt).toLocaleString('en-IN')}` : ''}.`
                     : student.whatsappConsentStatus === 'withdrawn'
-                    ? `Consent withdrawn${student.whatsappConsentWithdrawnAt ? ` on ${new Date(student.whatsappConsentWithdrawnAt).toLocaleString('en-IN')}` : ''}. No automated WhatsApp messages will be sent.`
-                    : 'Consent has not been granted yet.'}
+                    ? `Alerts turned off${student.whatsappConsentWithdrawnAt ? ` on ${new Date(student.whatsappConsentWithdrawnAt).toLocaleString('en-IN')}` : ''}.`
+                    : 'Notification preference has not been set yet.'}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -908,7 +908,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                     onClick={() => void handleToggleWhatsAppConsent(false)}
                     className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
                   >
-                    Withdraw Consent
+                    Turn Off Alerts
                   </button>
                 ) : (
                   <button
@@ -917,7 +917,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                     onClick={() => void handleToggleWhatsAppConsent(true)}
                     className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                   >
-                    Enable WhatsApp Alerts
+                    Enable Library Alerts
                   </button>
                 )}
               </div>
