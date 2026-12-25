@@ -150,7 +150,7 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1.5 bg-slate-100 p-1.5 rounded-2xl w-full sm:w-fit">
+      <div className="flex items-center gap-1.5 bg-slate-100 p-1.5 rounded-2xl w-full sm:w-fit overflow-x-auto">
         {[
           { id: 'fees', label: 'Fee Collection Logs', count: payments.length },
           { id: 'dues', label: 'Pending Dues Report', count: dueStudents.length },
@@ -159,7 +159,7 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
           <button
             key={tab.id}
             onClick={() => setActiveReportTab(tab.id as any)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-2 ${
+            className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeReportTab === tab.id
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -240,7 +240,7 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
             <select
               value={methodFilter}
               onChange={(e) => setMethodFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 bg-white"
+              className="w-full sm:w-auto px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 bg-white"
             >
               <option value="all">All Payment Methods</option>
               <option value="UPI">UPI Payments</option>
@@ -318,9 +318,9 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
       {/* TAB 2: Pending Dues */}
       {activeReportTab === 'dues' && (
         <div className="space-y-4">
-          <div className="bg-rose-50 border border-rose-200 p-4 rounded-2xl flex items-center justify-between">
+          <div className="bg-rose-50 border border-rose-200 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-rose-600 text-white rounded-xl">
+              <div className="p-2.5 bg-rose-600 text-white rounded-xl shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
@@ -330,56 +330,58 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
                 </p>
               </div>
             </div>
-            <span className="font-mono font-black text-2xl text-rose-700">
+            <span className="font-mono font-black text-xl sm:text-2xl text-rose-700">
               {settings.currencySymbol || '₹'}
               {totalPendingDues.toFixed(2)}
             </span>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <table className="w-full text-left text-xs text-slate-700">
-              <thead className="bg-slate-50/80 text-slate-500 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
-                <tr>
-                  <th className="py-3.5 px-4">Student</th>
-                  <th className="py-3.5 px-4">Contact</th>
-                  <th className="py-3.5 px-4">Seat</th>
-                  <th className="py-3.5 px-4">Plan</th>
-                  <th className="py-3.5 px-4">Paid So Far</th>
-                  <th className="py-3.5 px-4">Due Amount</th>
-                  <th className="py-3.5 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {dueStudents.map((stu) => (
-                  <tr key={stu.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-bold text-slate-900">
-                      {stu.name} <span className="font-mono text-slate-400 text-[10px]">({stu.studentId})</span>
-                    </td>
-                    <td className="py-3 px-4 font-mono font-medium">+91 {stu.mobile}</td>
-                    <td className="py-3 px-4 font-bold text-emerald-800">
-                      {stu.allottedSeatNumber ? `Seat ${stu.allottedSeatNumber}` : '—'}
-                    </td>
-                    <td className="py-3 px-4 font-semibold">{stu.planName}</td>
-                    <td className="py-3 px-4 font-mono text-slate-700">
-                      {settings.currencySymbol || '₹'}
-                      {stu.paidAmount}
-                    </td>
-                    <td className="py-3 px-4 font-mono font-black text-rose-600 text-sm">
-                      {settings.currencySymbol || '₹'}
-                      {stu.dueAmount}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => onOpenCollectFee(stu)}
-                        className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
-                      >
-                        Collect Due
-                      </button>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-xs text-slate-700">
+                <thead className="bg-slate-50/80 text-slate-500 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="py-3.5 px-4">Student</th>
+                    <th className="py-3.5 px-4">Contact</th>
+                    <th className="py-3.5 px-4">Seat</th>
+                    <th className="py-3.5 px-4">Plan</th>
+                    <th className="py-3.5 px-4">Paid So Far</th>
+                    <th className="py-3.5 px-4">Due Amount</th>
+                    <th className="py-3.5 px-4 text-right">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {dueStudents.map((stu) => (
+                    <tr key={stu.id} className="hover:bg-slate-50 transition">
+                      <td className="py-3 px-4 font-bold text-slate-900">
+                        {stu.name} <span className="font-mono text-slate-400 text-[10px]">({stu.studentId})</span>
+                      </td>
+                      <td className="py-3 px-4 font-mono font-medium whitespace-nowrap">+91 {stu.mobile}</td>
+                      <td className="py-3 px-4 font-bold text-emerald-800 whitespace-nowrap">
+                        {stu.allottedSeatNumber ? `Seat ${stu.allottedSeatNumber}` : '—'}
+                      </td>
+                      <td className="py-3 px-4 font-semibold">{stu.planName}</td>
+                      <td className="py-3 px-4 font-mono text-slate-700 whitespace-nowrap">
+                        {settings.currencySymbol || '₹'}
+                        {stu.paidAmount}
+                      </td>
+                      <td className="py-3 px-4 font-mono font-black text-rose-600 text-sm whitespace-nowrap">
+                        {settings.currencySymbol || '₹'}
+                        {stu.dueAmount}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <button
+                          onClick={() => onOpenCollectFee(stu)}
+                          className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                        >
+                          Collect Due
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -387,9 +389,9 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
       {/* TAB 3: Expiries */}
       {activeReportTab === 'expiries' && (
         <div className="space-y-4">
-          <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-center justify-between">
+          <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-amber-500 text-white rounded-xl">
+              <div className="p-2.5 bg-amber-500 text-white rounded-xl shrink-0">
                 <Calendar className="w-5 h-5" />
               </div>
               <div>
@@ -399,67 +401,69 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
                 </p>
               </div>
             </div>
-            <span className="font-mono font-black text-xl text-amber-900">
+            <span className="font-mono font-black text-lg sm:text-xl text-amber-900">
               {expiringStudents.length} Students
             </span>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <table className="w-full text-left text-xs text-slate-700">
-              <thead className="bg-slate-50/80 text-slate-500 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
-                <tr>
-                  <th className="py-3.5 px-4">Student</th>
-                  <th className="py-3.5 px-4">Contact</th>
-                  <th className="py-3.5 px-4">Seat</th>
-                  <th className="py-3.5 px-4">Plan</th>
-                  <th className="py-3.5 px-4">Expiry Date</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {expiringStudents.map((stu) => {
-                  const isExpired = stu.status === 'expired' || stu.expiryDate < today;
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[700px] text-left text-xs text-slate-700">
+                <thead className="bg-slate-50/80 text-slate-500 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="py-3.5 px-4">Student</th>
+                    <th className="py-3.5 px-4">Contact</th>
+                    <th className="py-3.5 px-4">Seat</th>
+                    <th className="py-3.5 px-4">Plan</th>
+                    <th className="py-3.5 px-4">Expiry Date</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    <th className="py-3.5 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {expiringStudents.map((stu) => {
+                    const isExpired = stu.status === 'expired' || stu.expiryDate < today;
 
-                  return (
-                    <tr key={stu.id} className="hover:bg-slate-50 transition">
-                      <td className="py-3 px-4 font-bold text-slate-900">
-                        {stu.name} <span className="font-mono text-slate-400 text-[10px]">({stu.studentId})</span>
-                      </td>
-                      <td className="py-3 px-4 font-mono font-medium">+91 {stu.mobile}</td>
-                      <td className="py-3 px-4 font-bold text-emerald-800">
-                        {stu.allottedSeatNumber ? `Seat ${stu.allottedSeatNumber}` : '—'}
-                      </td>
-                      <td className="py-3 px-4 font-semibold">{stu.planName}</td>
-                      <td className="py-3 px-4 font-mono font-bold text-rose-600">
-                        {new Date(stu.expiryDate).toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                            isExpired ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {isExpired ? 'Expired' : 'Expiring Soon'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          onClick={() => onOpenCollectFee(stu)}
-                          className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
-                        >
-                          Renew Membership
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                    return (
+                      <tr key={stu.id} className="hover:bg-slate-50 transition">
+                        <td className="py-3 px-4 font-bold text-slate-900">
+                          {stu.name} <span className="font-mono text-slate-400 text-[10px]">({stu.studentId})</span>
+                        </td>
+                        <td className="py-3 px-4 font-mono font-medium whitespace-nowrap">+91 {stu.mobile}</td>
+                        <td className="py-3 px-4 font-bold text-emerald-800 whitespace-nowrap">
+                          {stu.allottedSeatNumber ? `Seat ${stu.allottedSeatNumber}` : '—'}
+                        </td>
+                        <td className="py-3 px-4 font-semibold">{stu.planName}</td>
+                        <td className="py-3 px-4 font-mono font-bold text-rose-600 whitespace-nowrap">
+                          {new Date(stu.expiryDate).toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              isExpired ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {isExpired ? 'Expired' : 'Expiring Soon'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <button
+                            onClick={() => onOpenCollectFee(stu)}
+                            className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                          >
+                            Renew Membership
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

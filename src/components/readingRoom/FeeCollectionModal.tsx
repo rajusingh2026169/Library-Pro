@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { X, CreditCard, Receipt, Calendar, ArrowRight, User } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { X, CreditCard, Receipt, Tag } from 'lucide-react';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import { useApp } from '../../context/AppContext';
-import { RRStudent } from '../../types/readingRoom';
+import { RRStudent, RRDiscountType } from '../../types/readingRoom';
+import { calculatePricingBreakdown, isOfferActiveForPlan, formatInr } from '../../lib/pricing';
 
 interface FeeCollectionModalProps {
   isOpen: boolean;
@@ -17,47 +18,107 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
   preselectedStudent,
   onSuccess,
 }) => {
-  const { students, plans, collectFee } = useReadingRoom();
+  const { students, plans, offers, collectFee } = useReadingRoom();
   const { settings, addToast } = useApp();
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>(preselectedStudent?.id || '');
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
+  const [baseAmount, setBaseAmount] = useState<number>(0);
+  const [selectedOfferId, setSelectedOfferId] = useState<string>('');
+  const [discountType, setDiscountType] = useState<RRDiscountType>('none');
+  const [discountValue, setDiscountValue] = useState<number>(0);
   const [amount, setAmount] = useState<number>(0);
-  const [discount, setDiscount] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI' | 'ONLINE' | 'CARD'>('UPI');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const gstEnabled = Boolean(settings.studentGstEnabled);
+  const gstRate = Number(settings.studentGstRate ?? 18);
+  const gstInclusive = Boolean(settings.studentGstInclusive);
+
+  const applyStudentDefaults = (stu: RRStudent) => {
+    setSelectedStudentId(stu.id);
+    setSelectedPlanId(stu.planId);
+    const defaultBase = stu.dueAmount > 0 ? stu.dueAmount : stu.feeAmount;
+    setBaseAmount(defaultBase);
+    setSelectedOfferId('');
+    if (stu.specialDiscountType && stu.specialDiscountType !== 'none' && (stu.specialDiscountValue || 0) > 0) {
+      setDiscountType(stu.specialDiscountType);
+      setDiscountValue(stu.specialDiscountValue || 0);
+    } else {
+      setDiscountType('none');
+      setDiscountValue(0);
+    }
+  };
+
   // Sync state when preselectedStudent changes or modal opens
   React.useEffect(() => {
+    if (!isOpen) return;
     if (preselectedStudent) {
-      setSelectedStudentId(preselectedStudent.id);
-      setSelectedPlanId(preselectedStudent.planId);
-      setAmount(preselectedStudent.dueAmount > 0 ? preselectedStudent.dueAmount : preselectedStudent.feeAmount);
+      applyStudentDefaults(preselectedStudent);
     } else if (students.length > 0 && !selectedStudentId) {
-      setSelectedStudentId(students[0].id);
-      setSelectedPlanId(students[0].planId);
-      setAmount(students[0].dueAmount > 0 ? students[0].dueAmount : students[0].feeAmount);
+      applyStudentDefaults(students[0]);
     }
   }, [preselectedStudent, isOpen, students]);
 
   const currentStudent = students.find((s) => s.id === selectedStudentId);
-  const currentPlan = plans.find((p) => p.id === selectedPlanId) || plans[0];
+  const applicableOffers = useMemo(
+    () => offers.filter((o) => isOfferActiveForPlan(o, selectedPlanId)),
+    [offers, selectedPlanId]
+  );
+  const selectedOffer = offers.find((o) => o.id === selectedOfferId) || null;
+
+  const breakdown = useMemo(
+    () =>
+      calculatePricingBreakdown({
+        basePrice: baseAmount,
+        discountType,
+        discountValue,
+        gstEnabled,
+        gstRate,
+        gstInclusive,
+      }),
+    [baseAmount, discountType, discountValue, gstEnabled, gstRate, gstInclusive]
+  );
+
+  // Keep Paying Amount synced with calculated final amount whenever base/discount/GST changes
+  React.useEffect(() => {
+    setAmount(breakdown.finalAmount);
+  }, [breakdown.finalAmount]);
 
   const handleStudentChange = (sId: string) => {
-    setSelectedStudentId(sId);
     const stu = students.find((s) => s.id === sId);
     if (stu) {
-      setSelectedPlanId(stu.planId);
-      setAmount(stu.dueAmount > 0 ? stu.dueAmount : stu.feeAmount);
+      applyStudentDefaults(stu);
+    } else {
+      setSelectedStudentId(sId);
     }
   };
 
   const handlePlanChange = (pId: string) => {
     setSelectedPlanId(pId);
+    setSelectedOfferId('');
     const pl = plans.find((p) => p.id === pId);
     if (pl) {
-      setAmount(pl.fee);
+      setBaseAmount(pl.fee);
+    }
+  };
+
+  const handleOfferChange = (oId: string) => {
+    setSelectedOfferId(oId);
+    const offer = offers.find((o) => o.id === oId);
+    if (offer) {
+      setDiscountType(offer.discountType);
+      setDiscountValue(offer.discountValue);
+    } else if (
+      currentStudent?.specialDiscountType &&
+      currentStudent.specialDiscountType !== 'none'
+    ) {
+      setDiscountType(currentStudent.specialDiscountType);
+      setDiscountValue(currentStudent.specialDiscountValue || 0);
+    } else {
+      setDiscountType('none');
+      setDiscountValue(0);
     }
   };
 
@@ -79,8 +140,17 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
       const res = await collectFee({
         studentId: currentStudent.id,
         amount,
+        baseAmount: breakdown.basePrice,
+        discount: breakdown.discountAmount,
+        discountType: breakdown.discountType,
+        discountValue: breakdown.discountValue,
+        offerId: selectedOffer?.id || '',
+        offerName: selectedOffer?.title || (discountType !== 'none' && currentStudent.specialDiscountNote ? currentStudent.specialDiscountNote : ''),
+        offerCode: selectedOffer?.code || '',
+        gstEnabled: breakdown.gstEnabled,
+        gstRate: breakdown.gstRate,
+        gstInclusive: breakdown.gstInclusive,
         paymentMethod,
-        discount,
         planId: selectedPlanId,
         notes,
       });
@@ -91,7 +161,7 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
         addToast({
           type: 'success',
           title: 'Fee Collected',
-          message: `Recorded payment of ${settings.currencySymbol || '₹'}${amount} for ${currentStudent.name}.`,
+          message: `Recorded payment of ${formatInr(amount, true)} for ${currentStudent.name}.`,
         });
         onSuccess(res.receipt);
         onClose();
@@ -105,9 +175,9 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-scale-in">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 animate-scale-in">
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-emerald-600 rounded-xl">
               <Receipt className="w-5 h-5 text-white" />
@@ -126,7 +196,7 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
           {/* Select Student */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
@@ -174,30 +244,119 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
                   {currentStudent.dueAmount.toFixed(2)}
                 </span>
               </div>
+              {currentStudent.specialDiscountType &&
+                currentStudent.specialDiscountType !== 'none' &&
+                (currentStudent.specialDiscountValue || 0) > 0 && (
+                  <div className="flex justify-between items-center pt-1 border-t border-slate-200">
+                    <span className="text-emerald-700 font-bold">Student Special Discount:</span>
+                    <span className="font-bold text-emerald-700">
+                      {currentStudent.specialDiscountType === 'percentage'
+                        ? `${currentStudent.specialDiscountValue}%`
+                        : formatInr(currentStudent.specialDiscountValue || 0)}
+                      {currentStudent.specialDiscountNote ? ` (${currentStudent.specialDiscountNote})` : ''}
+                    </span>
+                  </div>
+                )}
             </div>
           )}
 
           {/* Membership Plan renewal */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Plan To Renew / Pay For (प्लान)
-            </label>
-            <select
-              value={selectedPlanId}
-              onChange={(e) => handlePlanChange(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} — {settings.currencySymbol || '₹'}
-                  {p.fee} ({p.durationDays} Days)
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Plan To Renew / Pay For (प्लान)
+              </label>
+              <select
+                value={selectedPlanId}
+                onChange={(e) => handlePlanChange(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                {plans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} — ₹{p.fee} ({p.durationDays}d)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Base Fee ({settings.currencySymbol || '₹'}) *
+              </label>
+              <input
+                type="number"
+                min={0}
+                required
+                value={baseAmount}
+                onChange={(e) => setBaseAmount(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
           </div>
 
-          {/* Amount & Mode */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Active Offer Selection */}
+          {applicableOffers.length > 0 && (
+            <div>
+              <label className="flex items-center gap-1 text-xs font-semibold text-slate-700 mb-1">
+                <Tag className="w-3.5 h-3.5 text-amber-600" />
+                Apply Festival / Special Offer
+              </label>
+              <select
+                value={selectedOfferId}
+                onChange={(e) => handleOfferChange(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-amber-50/40 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              >
+                <option value="">-- No Offer Selected --</option>
+                {applicableOffers.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.title} {o.code ? `(${o.code})` : ''} —{' '}
+                    {o.discountType === 'percentage' ? `${o.discountValue}% OFF` : `₹${o.discountValue} OFF`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Discount Type & Value */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Discount Type
+              </label>
+              <select
+                value={discountType}
+                onChange={(e) => {
+                  const val = e.target.value as RRDiscountType;
+                  setDiscountType(val);
+                  if (val === 'none') setDiscountValue(0);
+                  setSelectedOfferId('');
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+              >
+                <option value="none">No Discount</option>
+                <option value="percentage">Percentage (%)</option>
+                <option value="fixed">Fixed Amount (₹)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Discount ({discountType === 'percentage' ? '%' : '₹'})
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={discountType === 'percentage' ? 100 : undefined}
+                disabled={discountType === 'none'}
+                value={discountValue}
+                onChange={(e) => {
+                  setDiscountValue(Number(e.target.value));
+                  setSelectedOfferId('');
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold disabled:bg-slate-100"
+              />
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Paying Amount ({settings.currencySymbol || '₹'}) *
@@ -205,24 +364,44 @@ export const FeeCollectionModal: React.FC<FeeCollectionModalProps> = ({
               <input
                 type="number"
                 min={1}
+                step="0.01"
                 required
                 value={amount}
                 onChange={(e) => setAmount(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full px-3 py-2 rounded-xl border border-emerald-400 bg-emerald-50/40 text-xs font-black text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Discount ({settings.currencySymbol || '₹'})
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={discount}
-                onChange={(e) => setDiscount(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+          {/* Live GST & Discount Breakdown Box */}
+          <div className="bg-slate-900 text-white rounded-xl p-3.5 text-xs space-y-1 font-mono">
+            <div className="flex justify-between">
+              <span className="text-slate-400">Base Fee:</span>
+              <span>{formatInr(breakdown.basePrice, true)}</span>
+            </div>
+            {breakdown.discountAmount > 0 && (
+              <div className="flex justify-between text-amber-300">
+                <span>
+                  Discount{selectedOffer?.code ? ` (${selectedOffer.code})` : ''}:
+                </span>
+                <span>-{formatInr(breakdown.discountAmount, true)}</span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span className="text-slate-400">Taxable Amount:</span>
+              <span>{formatInr(breakdown.taxableAmount, true)}</span>
+            </div>
+            {breakdown.gstEnabled && breakdown.gstRate > 0 && (
+              <div className="flex justify-between text-indigo-300">
+                <span>
+                  GST ({breakdown.gstRate}% {breakdown.gstInclusive ? 'Incl.' : 'Extra'}):
+                </span>
+                <span>{formatInr(breakdown.gstAmount, true)}</span>
+              </div>
+            )}
+            <div className="flex justify-between pt-1.5 border-t border-slate-700 font-black text-emerald-400 text-sm">
+              <span>Net Payable:</span>
+              <span>{formatInr(breakdown.finalAmount, true)}</span>
             </div>
           </div>
 

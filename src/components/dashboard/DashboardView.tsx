@@ -58,13 +58,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
-        <div className="relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/30 text-indigo-200 text-xs font-semibold mb-2 backdrop-blur-xs border border-indigo-400/20">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            {settings.institutionName} • {settings.libraryName}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 rounded-2xl p-4 sm:p-6 text-white shadow-md relative overflow-hidden">
+        <div className="relative z-10 min-w-0">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/30 text-indigo-200 text-xs font-semibold mb-2 backdrop-blur-xs border border-indigo-400/20 max-w-full">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+            <span className="truncate">{settings.institutionName} • {settings.libraryName}</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight">
             {isHindi ? 'लाइब्रेरी प्रबंधन व डैशबोर्ड' : 'Library Circulation Command Center'}
           </h1>
           <p className="text-xs sm:text-sm text-indigo-200 mt-1 max-w-xl">
@@ -149,7 +149,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Reading Room & Study Library Dashboard KPIs */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-5 text-white shadow-md border border-slate-800">
+      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-4 sm:p-5 text-white shadow-md border border-slate-800">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-indigo-900/60 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-indigo-600 rounded-xl">
@@ -272,6 +272,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
           </div>
         </div>
+
+        {/* Compact Student Fees, Discount & Expiry Strip */}
+        <div
+          onClick={() => onNavigate('student_fees')}
+          className="mt-3 pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 text-xs cursor-pointer group"
+        >
+          <div className="flex items-center justify-between bg-white/5 hover:bg-white/10 rounded-lg px-3 py-2 transition">
+            <span className="text-indigo-200 text-[11px]">
+              {isHindi ? 'कुल फीस संग्रह:' : 'Total Fees:'}
+            </span>
+            <span className="font-mono font-bold text-emerald-300">
+              {settings.currencySymbol || '₹'}{rrMetrics.totalFeeCollection.toFixed(0)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between bg-white/5 hover:bg-white/10 rounded-lg px-3 py-2 transition">
+            <span className="text-indigo-200 text-[11px]">
+              {isHindi ? 'कुल डिस्काउंट:' : 'Discount Given:'}
+            </span>
+            <span className="font-mono font-bold text-amber-300">
+              {settings.currencySymbol || '₹'}{rrMetrics.totalDiscountGiven.toFixed(0)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between bg-white/5 hover:bg-white/10 rounded-lg px-3 py-2 transition">
+            <span className="text-indigo-200 text-[11px]">
+              {isHindi ? 'सदस्यता समाप्त:' : 'Expiring / Exp:'}
+            </span>
+            <span className="font-mono font-bold text-rose-300">
+              {rrMetrics.expiringIn3Days} / {rrMetrics.expiredCount}
+            </span>
+          </div>
+          <div className="flex items-center justify-between bg-indigo-600/40 hover:bg-indigo-600/60 rounded-lg px-3 py-2 transition">
+            <span className="text-white text-[11px] font-bold">
+              {isHindi ? 'फीस व ऑफर प्रबंधन' : 'Manage Fees & Offers'}
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-white" />
+          </div>
+        </div>
       </div>
 
       {/* Circulation Daily Pulse Bar */}
@@ -350,7 +387,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="lg:col-span-2 space-y-6">
           {/* Overdue Items Alert Box */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 text-rose-500" />
                 <h3 className="text-sm font-bold text-slate-900">
@@ -453,7 +490,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Right Col: Activity Audit Feed */}
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col">
-          <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
             <h3 className="text-sm font-bold text-slate-900">
               {isHindi ? 'लाइब्रेरी गतिविधि रिकॉर्ड (Recent Activity)' : 'Recent Activity Log'}
             </h3>

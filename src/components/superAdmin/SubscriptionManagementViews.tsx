@@ -17,6 +17,9 @@ import {
   IndianRupee,
   Calendar,
   Search,
+  Tag,
+  Gift,
+  Percent,
 } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
 import {
@@ -29,7 +32,13 @@ import {
   PaymentMethod,
   AccessRestrictions,
   PlatformSaaSConfig,
+  DiscountType,
 } from '../../types';
+import {
+  calculatePricingBreakdown,
+  getPlanDisplayPrice,
+  isOfferActiveForPlan,
+} from '../../lib/pricing';
 import { SubscriptionInvoiceModal } from './SubscriptionInvoiceModal';
 
 interface ToastFn {
@@ -51,6 +60,8 @@ export const SubscriptionsView: React.FC<{
     cancelSubscription,
     updateSubscriptionRestrictions,
     assignOrChangeSubscription,
+    extendLibraryTrial,
+    setLibrarySpecialDiscount,
   } = useTenant();
 
   const [search, setSearch] = useState('');
@@ -63,6 +74,13 @@ export const SubscriptionsView: React.FC<{
   const [editPlanId, setEditPlanId] = useState('');
   const [editStartDate, setEditStartDate] = useState('');
   const [editExpiryDate, setEditExpiryDate] = useState('');
+  const [trialSub, setTrialSub] = useState<LibrarySubscription | null>(null);
+  const [extraTrialDays, setExtraTrialDays] = useState<number>(7);
+  const [trialNote, setTrialNote] = useState('');
+  const [discountSub, setDiscountSub] = useState<LibrarySubscription | null>(null);
+  const [discType, setDiscType] = useState<DiscountType>('percentage');
+  const [discValue, setDiscValue] = useState<number>(10);
+  const [discNote, setDiscNote] = useState('');
   const [busy, setBusy] = useState(false);
 
   const todayStr = new Date().toISOString().split('T')[0];
@@ -175,6 +193,7 @@ export const SubscriptionsView: React.FC<{
               className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300"
             >
               <option value="all">All Statuses</option>
+              <option value="trial">Free Trial</option>
               <option value="active">Active</option>
               <option value="pending">Pending</option>
               <option value="expired">Expired</option>
@@ -211,12 +230,23 @@ export const SubscriptionsView: React.FC<{
               <tbody className="divide-y divide-slate-800/50">
                 {filtered.map((sub) => {
                   const effectiveStatus: SubscriptionStatus =
-                    sub.status === 'active' && sub.expiryDate < todayStr ? 'expired' : sub.status;
+                    (sub.status === 'active' || sub.status === 'trial') && sub.expiryDate < todayStr
+                      ? 'expired'
+                      : sub.status;
                   return (
                     <tr key={sub.id} className="hover:bg-slate-850/50">
                       <td className="py-3.5 px-3">
                         <p className="font-bold text-white">{sub.libraryName}</p>
                         <p className="text-[11px] font-mono text-slate-400">{sub.libraryCode}</p>
+                        {sub.specialDiscountType && sub.specialDiscountType !== 'none' && (
+                          <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            <Percent className="w-2.5 h-2.5" />
+                            Special:{' '}
+                            {sub.specialDiscountType === 'percentage'
+                              ? `${sub.specialDiscountValue}%`
+                              : `₹${sub.specialDiscountValue}`}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3.5 px-3">
                         <p className="font-bold text-indigo-300">{sub.planName}</p>
@@ -226,25 +256,57 @@ export const SubscriptionsView: React.FC<{
                       </td>
                       <td className="py-3.5 px-3 font-mono text-[11px] text-slate-300">
                         {sub.startDate} → <span className="text-white font-bold">{sub.expiryDate}</span>
+                        {sub.trialExtendedDays ? (
+                          <span className="block text-[10px] text-cyan-400">
+                            +{sub.trialExtendedDays}d trial extended
+                          </span>
+                        ) : null}
                       </td>
                       <td className="py-3.5 px-3">
                         <span
                           className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
                             effectiveStatus === 'active'
                               ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : effectiveStatus === 'trial'
+                              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
                               : effectiveStatus === 'pending'
                               ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                               : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                           }`}
                         >
-                          {effectiveStatus}
+                          {effectiveStatus === 'trial' ? 'FREE TRIAL' : effectiveStatus}
                         </span>
                       </td>
                       <td className="py-3.5 px-3 uppercase text-[11px] font-bold text-slate-300">
                         {sub.paymentStatus}
                       </td>
                       <td className="py-3.5 px-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTrialSub(sub);
+                              setExtraTrialDays(7);
+                              setTrialNote('');
+                            }}
+                            className="px-2 py-1 rounded-lg bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white text-[11px] font-bold transition cursor-pointer"
+                            title="Grant Extra Free Trial Days"
+                          >
+                            +Trial
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDiscountSub(sub);
+                              setDiscType(sub.specialDiscountType || 'percentage');
+                              setDiscValue(sub.specialDiscountValue || 10);
+                              setDiscNote(sub.specialDiscountNote || '');
+                            }}
+                            className="px-2 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white text-[11px] font-bold transition cursor-pointer"
+                            title="Set Library Special Discount"
+                          >
+                            Discount
+                          </button>
                           <button
                             type="button"
                             disabled={busy}
@@ -312,8 +374,8 @@ export const SubscriptionsView: React.FC<{
 
       {/* Upgrade / Downgrade Modal */}
       {editingSub && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 max-w-md w-full space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-black text-white">
               Upgrade / Downgrade Subscription
             </h3>
@@ -335,7 +397,7 @@ export const SubscriptionsView: React.FC<{
                   ))}
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Start Date</label>
                   <input
@@ -378,8 +440,8 @@ export const SubscriptionsView: React.FC<{
 
       {/* Cancel Subscription Modal */}
       {cancellingSub && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-rose-900/60 rounded-3xl p-6 max-w-md w-full space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-rose-900/60 rounded-3xl p-4 sm:p-6 max-w-md w-full space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-black text-white">Cancel Subscription</h3>
             <p className="text-xs text-slate-300">
               Cancel SaaS subscription for <strong>{cancellingSub.libraryName}</strong>?
@@ -414,8 +476,8 @@ export const SubscriptionsView: React.FC<{
 
       {/* Expiry Access Restrictions Modal */}
       {restrictingSub && restrictionDraft && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 max-w-md w-full space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-black text-white">
               Expired Subscription Restrictions
             </h3>
@@ -466,6 +528,163 @@ export const SubscriptionsView: React.FC<{
           </div>
         </div>
       )}
+      {/* Extend Free Trial Modal */}
+      {trialSub && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-cyan-900/60 rounded-3xl p-4 sm:p-6 max-w-md w-full space-y-4 my-auto max-h-[90vh] overflow-y-auto">
+            <h3 className="text-base font-black text-white flex items-center gap-2">
+              <Gift className="w-5 h-5 text-cyan-400" />
+              Grant Extra Free Trial Days
+            </h3>
+            <p className="text-xs text-slate-400">
+              Library: <strong className="text-white">{trialSub.libraryName}</strong> (Current Expiry:{' '}
+              <span className="font-mono text-cyan-300">{trialSub.expiryDate}</span>)
+            </p>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Extra Trial Days</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={extraTrialDays}
+                  onChange={(e) => setExtraTrialDays(Number(e.target.value) || 7)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Reason / Note (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Onboarding support extension"
+                  value={trialNote}
+                  onChange={(e) => setTrialNote(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setTrialSub(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const res = await extendLibraryTrial(trialSub.libraryId, extraTrialDays, trialNote);
+                    if (res.success) {
+                      showToast(`Extended trial for ${trialSub.libraryName} until ${res.newExpiry}.`);
+                      setTrialSub(null);
+                    } else {
+                      showToast(res.error || 'Failed to extend trial', 'error');
+                    }
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-bold text-white"
+              >
+                Extend Trial (+{extraTrialDays}d)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Library Special Discount Modal */}
+      {discountSub && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-amber-900/60 rounded-3xl p-4 sm:p-6 max-w-md w-full space-y-4 my-auto max-h-[90vh] overflow-y-auto">
+            <h3 className="text-base font-black text-white flex items-center gap-2">
+              <Tag className="w-5 h-5 text-amber-400" />
+              Set Special Library Discount
+            </h3>
+            <p className="text-xs text-slate-400">
+              Library: <strong className="text-white">{discountSub.libraryName}</strong>. This discount will auto-fill when recording subscription payments.
+            </p>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Discount Type</label>
+                <select
+                  value={discType}
+                  onChange={(e) => setDiscType(e.target.value as DiscountType)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                >
+                  <option value="none">No Special Discount</option>
+                  <option value="percentage">Percentage (%)</option>
+                  <option value="fixed">Fixed Amount (₹)</option>
+                </select>
+              </div>
+              {discType !== 'none' && (
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">
+                    Discount Value ({discType === 'percentage' ? '%' : '₹'})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={discType === 'percentage' ? 100 : undefined}
+                    value={discValue}
+                    onChange={(e) => setDiscValue(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-bold"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Note</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Partner referral discount"
+                  value={discNote}
+                  onChange={(e) => setDiscNote(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDiscountSub(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const res = await setLibrarySpecialDiscount(
+                      discountSub.libraryId,
+                      discType,
+                      discValue,
+                      discNote
+                    );
+                    if (res.success) {
+                      showToast(`Updated special discount for ${discountSub.libraryName}.`);
+                      setDiscountSub(null);
+                    } else {
+                      showToast(res.error || 'Failed to save discount', 'error');
+                    }
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-bold text-white"
+              >
+                Save Discount
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -474,7 +693,13 @@ export const SubscriptionsView: React.FC<{
    2. SUBSCRIPTION PLANS CRUD VIEW
    ========================================================= */
 export const PlansView: React.FC<{ showToast: ToastFn }> = ({ showToast }) => {
-  const { subscriptionPlans, saveSubscriptionPlan, toggleSubscriptionPlanStatus } = useTenant();
+  const {
+    subscriptionPlans,
+    platformConfig,
+    saveSubscriptionPlan,
+    toggleSubscriptionPlanStatus,
+    resetDefaultPlansToStandardPricing,
+  } = useTenant();
   const [editingPlan, setEditingPlan] = useState<Partial<SubscriptionPlan> | null>(null);
   const [featuresText, setFeaturesText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -541,21 +766,45 @@ export const PlansView: React.FC<{ showToast: ToastFn }> = ({ showToast }) => {
         <div>
           <h2 className="text-lg font-black text-white">SaaS Subscription Plans ({subscriptionPlans.length})</h2>
           <p className="text-xs text-slate-400">
-            Create and manage Monthly, Quarterly, Half-Yearly, Yearly or custom pricing plans in INR (₹).
+            Default standard plans: Monthly ₹249 • 3 Months ₹499 • 6 Months ₹699 • Annual ₹999 ({platformConfig.defaultFreeTrialDays || 15}-day Free Trial).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNewPlan}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Plan</span>
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await resetDefaultPlansToStandardPricing();
+              if (res.success) {
+                showToast('Applied standard pricing: ₹249 / ₹499 / ₹699 / ₹999.');
+              } else {
+                showToast(res.error || 'Failed to apply defaults', 'error');
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold cursor-pointer border border-slate-700"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Apply ₹249/₹499/₹699/₹999</span>
+          </button>
+          <button
+            type="button"
+            onClick={openNewPlan}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Plan</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
-        {subscriptionPlans.map((plan) => (
+        {subscriptionPlans.map((plan) => {
+          const display = getPlanDisplayPrice(plan.price, {
+            gstEnabled: platformConfig.gstEnabled,
+            gstRate: platformConfig.gstRate,
+            gstInclusive: platformConfig.gstInclusive,
+            showPriceWithGst: platformConfig.showPriceWithGst,
+          });
+          return (
           <div
             key={plan.id}
             className="bg-slate-900 border border-slate-800 rounded-3xl p-5 flex flex-col justify-between space-y-4"
@@ -579,8 +828,12 @@ export const PlansView: React.FC<{ showToast: ToastFn }> = ({ showToast }) => {
               <div>
                 <h3 className="text-base font-black text-white">{plan.name}</h3>
                 <p className="text-2xl font-black text-indigo-400 mt-1">
-                  ₹{Number(plan.price).toLocaleString('en-IN')}
+                  ₹{Number(display.amount).toLocaleString('en-IN')}
                   <span className="text-xs font-normal text-slate-400"> / {plan.durationDays} days</span>
+                </p>
+                <p className="text-[10px] text-emerald-400/90 font-semibold mt-0.5">
+                  {display.subtitle}
+                  {display.taxNote ? ` • ${display.taxNote}` : ''}
                 </p>
                 {plan.description && (
                   <p className="text-[11px] text-slate-400 mt-1.5">{plan.description}</p>
@@ -624,17 +877,18 @@ export const PlansView: React.FC<{ showToast: ToastFn }> = ({ showToast }) => {
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {editingPlan && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-lg w-full my-6">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 max-w-lg w-full my-auto sm:my-6 max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-black text-white mb-4">
               {editingPlan.id ? 'Edit Subscription Plan' : 'Create Subscription Plan'}
             </h3>
             <form onSubmit={handleSave} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Plan Name *</label>
                   <input
@@ -663,7 +917,7 @@ export const PlansView: React.FC<{ showToast: ToastFn }> = ({ showToast }) => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Price (₹ INR) *</label>
                   <input
@@ -690,7 +944,7 @@ export const PlansView: React.FC<{ showToast: ToastFn }> = ({ showToast }) => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Max Staff</label>
                   <input
@@ -717,7 +971,7 @@ export const PlansView: React.FC<{ showToast: ToastFn }> = ({ showToast }) => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Max Seats</label>
                   <input
@@ -791,7 +1045,9 @@ export const PaymentsView: React.FC<{
 }> = ({ showToast, preselectedLibraryId, openCreateInitially, onClearInitial }) => {
   const {
     libraries,
+    subscriptions,
     subscriptionPlans,
+    subscriptionOffers,
     subscriptionPayments,
     platformConfig,
     recordSubscriptionPayment,
@@ -809,7 +1065,14 @@ export const PaymentsView: React.FC<{
 
   const [libId, setLibId] = useState(defaultLib?.id || '');
   const [planId, setPlanId] = useState(defaultPlan?.id || '');
-  const [amount, setAmount] = useState<number>(defaultPlan?.price || 499);
+  const [basePrice, setBasePrice] = useState<number>(defaultPlan?.price || 249);
+  const [discountType, setDiscountType] = useState<DiscountType>('none');
+  const [discountValue, setDiscountValue] = useState<number>(0);
+  const [couponCode, setCouponCode] = useState('');
+  const [selectedOfferId, setSelectedOfferId] = useState('');
+  const [applyGst, setApplyGst] = useState<boolean>(Boolean(platformConfig.gstEnabled));
+  const [gstRate, setGstRate] = useState<number>(platformConfig.gstRate ?? 18);
+  const [gstInclusive, setGstInclusive] = useState<boolean>(Boolean(platformConfig.gstInclusive));
   const [method, setMethod] = useState<PaymentMethod>('UPI');
   const [payStatus, setPayStatus] = useState<SubscriptionPayment['paymentStatus']>('paid');
   const [paymentDate, setPaymentDate] = useState(today);
@@ -823,19 +1086,83 @@ export const PaymentsView: React.FC<{
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
+  React.useEffect(() => {
+    setApplyGst(Boolean(platformConfig.gstEnabled));
+    setGstRate(platformConfig.gstRate ?? 18);
+    setGstInclusive(Boolean(platformConfig.gstInclusive));
+  }, [platformConfig.gstEnabled, platformConfig.gstRate, platformConfig.gstInclusive]);
+
+  const liveBreakdown = calculatePricingBreakdown({
+    basePrice,
+    discountType,
+    discountValue,
+    gstEnabled: applyGst,
+    gstRate,
+    gstInclusive,
+  });
+
+  const applicableOffers = subscriptionOffers.filter((o) =>
+    isOfferActiveForPlan(o, planId, paymentDate || today)
+  );
+
   const filtered = subscriptionPayments.filter(
     (p) => statusFilter === 'all' || p.paymentStatus === statusFilter
   );
+
+  const handleLibraryChange = (nextLibId: string) => {
+    setLibId(nextLibId);
+    const sub = subscriptions.find((s) => s.libraryId === nextLibId);
+    if (sub && sub.specialDiscountType && sub.specialDiscountType !== 'none' && sub.specialDiscountValue) {
+      setDiscountType(sub.specialDiscountType);
+      setDiscountValue(sub.specialDiscountValue);
+      setSelectedOfferId('');
+      setCouponCode('');
+    }
+  };
 
   const handlePlanChange = (nextPlanId: string) => {
     setPlanId(nextPlanId);
     const p = subscriptionPlans.find((x) => x.id === nextPlanId);
     if (p) {
-      setAmount(p.price);
+      setBasePrice(p.price);
       const dt = new Date(periodStart || today);
       dt.setDate(dt.getDate() + p.durationDays);
       setPeriodEnd(dt.toISOString().split('T')[0]);
     }
+  };
+
+  const handleSelectOffer = (offerId: string) => {
+    setSelectedOfferId(offerId);
+    if (!offerId) {
+      setDiscountType('none');
+      setDiscountValue(0);
+      setCouponCode('');
+      return;
+    }
+    const found = subscriptionOffers.find((o) => o.id === offerId);
+    if (found) {
+      setDiscountType(found.discountType);
+      setDiscountValue(found.discountValue);
+      setCouponCode(found.couponCode);
+    }
+  };
+
+  const handleApplyCouponCode = () => {
+    const code = couponCode.trim().toUpperCase();
+    if (!code) return;
+    const found = subscriptionOffers.find(
+      (o) =>
+        o.couponCode.toUpperCase() === code &&
+        isOfferActiveForPlan(o, planId, paymentDate || today)
+    );
+    if (!found) {
+      showToast(`Coupon "${code}" is invalid, expired, or not applicable to this plan.`, 'error');
+      return;
+    }
+    setSelectedOfferId(found.id);
+    setDiscountType(found.discountType);
+    setDiscountValue(found.discountValue);
+    showToast(`Applied coupon "${found.couponCode}"!`);
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -846,10 +1173,23 @@ export const PaymentsView: React.FC<{
     }
     setSaving(true);
     try {
+      const activeOffer = subscriptionOffers.find((o) => o.id === selectedOfferId);
       const res = await recordSubscriptionPayment({
         libraryId: libId,
         planId,
-        amount: Number(amount),
+        amount: liveBreakdown.finalAmount,
+        basePrice: liveBreakdown.basePrice,
+        discountType: liveBreakdown.discountType,
+        discountValue: liveBreakdown.discountValue,
+        discountAmount: liveBreakdown.discountAmount,
+        couponCode: couponCode.trim().toUpperCase(),
+        offerId: activeOffer?.id || '',
+        offerName: activeOffer?.title || '',
+        taxableAmount: liveBreakdown.taxableAmount,
+        gstEnabled: liveBreakdown.gstEnabled,
+        gstRate: liveBreakdown.gstRate,
+        gstInclusive: liveBreakdown.gstInclusive,
+        gstAmount: liveBreakdown.gstAmount,
         paymentMethod: method,
         paymentStatus: payStatus,
         paymentDate,
@@ -991,8 +1331,8 @@ export const PaymentsView: React.FC<{
 
       {/* Record Manual Payment Modal */}
       {isAddOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-lg w-full my-6">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 max-w-lg w-full my-auto sm:my-6 max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-black text-white mb-4">
               Record Manual Subscription Payment
             </h3>
@@ -1002,7 +1342,7 @@ export const PaymentsView: React.FC<{
                 <select
                   required
                   value={libId}
-                  onChange={(e) => setLibId(e.target.value)}
+                  onChange={(e) => handleLibraryChange(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
                 >
                   <option value="">Select Library...</option>
@@ -1014,7 +1354,7 @@ export const PaymentsView: React.FC<{
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Plan *</label>
                   <select
@@ -1031,19 +1371,154 @@ export const PaymentsView: React.FC<{
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-300 mb-1">Amount (₹ INR) *</label>
+                  <label className="block font-semibold text-slate-300 mb-1">Base Price (₹ INR) *</label>
                   <input
                     type="number"
                     min={0}
                     required
-                    value={amount}
-                    onChange={(e) => setAmount(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                    value={basePrice}
+                    onChange={(e) => setBasePrice(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-bold"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              {/* Coupon / Offer & Discount Calculator */}
+              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5" />
+                    Discount, Coupon & GST Breakdown
+                  </span>
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={applyGst}
+                      onChange={(e) => setApplyGst(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-900 text-indigo-600"
+                    />
+                    Apply GST ({gstRate}%)
+                  </label>
+                </div>
+
+                {applicableOffers.length > 0 && (
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Quick Select Active Offer</label>
+                    <select
+                      value={selectedOfferId}
+                      onChange={(e) => handleSelectOffer(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white text-[11px]"
+                    >
+                      <option value="">-- Manual / No Offer --</option>
+                      {applicableOffers.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.title} ({o.couponCode}) — {o.discountType === 'percentage' ? `${o.discountValue}%` : `₹${o.discountValue}`} OFF
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponCode}
+                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                    placeholder="Coupon Code (optional)"
+                    className="flex-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-amber-300 font-mono uppercase text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyCouponCode}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Discount Type</label>
+                    <select
+                      value={discountType}
+                      onChange={(e) => setDiscountType(e.target.value as DiscountType)}
+                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white text-[11px]"
+                    >
+                      <option value="none">None</option>
+                      <option value="percentage">Percentage (%)</option>
+                      <option value="fixed">Fixed (₹)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Value ({discountType === 'percentage' ? '%' : '₹'})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={discountType === 'none'}
+                      value={discountValue}
+                      onChange={(e) => setDiscountValue(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white text-[11px] disabled:opacity-40"
+                    />
+                  </div>
+                </div>
+
+                {applyGst && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">GST Rate (%)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={gstRate}
+                        onChange={(e) => setGstRate(Number(e.target.value) || 0)}
+                        className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-white text-[11px]"
+                      />
+                    </div>
+                    <div className="flex items-end pb-1.5">
+                      <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={gstInclusive}
+                          onChange={(e) => setGstInclusive(e.target.checked)}
+                          className="rounded border-slate-700 bg-slate-900 text-indigo-600"
+                        />
+                        Price is GST Inclusive
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Invoice Summary */}
+                <div className="pt-2 border-t border-slate-800 space-y-1 text-[11px] font-mono">
+                  <div className="flex justify-between text-slate-400">
+                    <span>Base Price</span>
+                    <span>₹{liveBreakdown.basePrice.toFixed(2)}</span>
+                  </div>
+                  {liveBreakdown.discountAmount > 0 && (
+                    <div className="flex justify-between text-emerald-400">
+                      <span>Discount</span>
+                      <span>-₹{liveBreakdown.discountAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-slate-300">
+                    <span>Taxable Amount</span>
+                    <span>₹{liveBreakdown.taxableAmount.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300">
+                    <span>GST {applyGst ? `(${gstRate}% ${gstInclusive ? 'Incl.' : 'Extra'})` : '(Off)'}</span>
+                    <span>₹{liveBreakdown.gstAmount.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm font-black text-indigo-300 pt-1 border-t border-slate-800">
+                    <span>Final Payable</span>
+                    <span>₹{liveBreakdown.finalAmount.toFixed(2)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Method</label>
                   <select
@@ -1082,7 +1557,7 @@ export const PaymentsView: React.FC<{
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Period Start</label>
                   <input
@@ -1216,14 +1691,39 @@ export const ReportsView: React.FC = () => {
 
   const exportPaymentsCsv = () => {
     const rows = [
-      ['Invoice', 'Receipt', 'Library', 'Code', 'Plan', 'Amount INR', 'Method', 'Status', 'Date', 'Period Start', 'Period End', 'Reference'],
+      [
+        'Invoice',
+        'Receipt',
+        'Library',
+        'Code',
+        'Plan',
+        'Base Price INR',
+        'Discount INR',
+        'Coupon',
+        'Taxable Amount INR',
+        'GST Rate %',
+        'GST Amount INR',
+        'Final Amount INR',
+        'Method',
+        'Status',
+        'Date',
+        'Period Start',
+        'Period End',
+        'Reference',
+      ],
       ...subscriptionPayments.map((p) => [
         p.invoiceNumber,
         p.receiptNumber,
         p.libraryName,
         p.libraryCode,
         p.planName,
-        String(p.amount),
+        String(p.basePrice ?? p.amount),
+        String(p.discountAmount ?? 0),
+        p.couponCode || '',
+        String(p.taxableAmount ?? p.amount),
+        String(p.gstEnabled ? p.gstRate ?? 0 : 0),
+        String(p.gstAmount ?? 0),
+        String(p.finalAmount ?? p.amount),
         p.paymentMethod,
         p.paymentStatus,
         p.paymentDate,
@@ -1237,22 +1737,46 @@ export const ReportsView: React.FC = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800">
-          <p className="text-xs font-bold uppercase text-slate-400">Total SaaS Revenue (Paid)</p>
+          <p className="text-[11px] font-bold uppercase text-slate-400">Total Registered Libraries</p>
+          <p className="text-2xl font-black text-white mt-2">{superAdminStats.totalLibraries}</p>
+        </div>
+        <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800">
+          <p className="text-[11px] font-bold uppercase text-cyan-400">Free Trial Libraries</p>
+          <p className="text-2xl font-black text-cyan-400 mt-2">{superAdminStats.freeTrialLibraries}</p>
+        </div>
+        <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800">
+          <p className="text-[11px] font-bold uppercase text-emerald-400">Active Subscriptions</p>
+          <p className="text-2xl font-black text-emerald-400 mt-2">{superAdminStats.activeSubscriptions}</p>
+        </div>
+        <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800">
+          <p className="text-[11px] font-bold uppercase text-rose-400">Expired Subscriptions</p>
+          <p className="text-2xl font-black text-rose-400 mt-2">{superAdminStats.expiredSubscriptions}</p>
+        </div>
+        <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800">
+          <p className="text-[11px] font-bold uppercase text-slate-400">Total Subscription Revenue</p>
           <p className="text-2xl font-black text-emerald-400 mt-2">
             ₹{superAdminStats.totalSubscriptionRevenue.toLocaleString('en-IN')}
           </p>
         </div>
         <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800">
-          <p className="text-xs font-bold uppercase text-slate-400">This Month Revenue</p>
-          <p className="text-2xl font-black text-indigo-400 mt-2">
-            ₹{superAdminStats.monthlySubscriptionRevenue.toLocaleString('en-IN')}
+          <p className="text-[11px] font-bold uppercase text-amber-400">Discount Given</p>
+          <p className="text-2xl font-black text-amber-400 mt-2">
+            ₹{superAdminStats.totalDiscountGiven.toLocaleString('en-IN')}
           </p>
         </div>
         <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800">
-          <p className="text-xs font-bold uppercase text-slate-400">Expiry Alerts</p>
-          <p className="text-2xl font-black text-amber-400 mt-2">{expiryAlerts.length}</p>
+          <p className="text-[11px] font-bold uppercase text-indigo-400">GST Collected</p>
+          <p className="text-2xl font-black text-indigo-400 mt-2">
+            ₹{superAdminStats.totalGstCollected.toLocaleString('en-IN')}
+          </p>
+        </div>
+        <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800">
+          <p className="text-[11px] font-bold uppercase text-orange-400">Upcoming Renewals</p>
+          <p className="text-2xl font-black text-orange-400 mt-2">
+            {superAdminStats.upcomingRenewalsCount}
+          </p>
         </div>
       </div>
 
@@ -1327,7 +1851,7 @@ export const ActivityLogsView: React.FC = () => {
       ) : (
         <div className="divide-y divide-slate-800/60 max-h-[600px] overflow-y-auto">
           {filtered.slice(0, 100).map((log) => (
-            <div key={log.id} className="py-3 flex items-start justify-between gap-4 text-xs">
+            <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-4 text-xs">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300">
@@ -1427,6 +1951,74 @@ export const PlatformSettingsView: React.FC<{ showToast: ToastFn }> = ({ showToa
               className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white"
             />
           </div>
+        </div>
+      </div>
+
+      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
+        <h3 className="text-base font-black text-white">Free Trial & Global GST Configuration</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-300 mb-1">
+              Default Free Trial Duration (Days)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={180}
+              value={form.defaultFreeTrialDays ?? 15}
+              onChange={(e) =>
+                setForm({ ...form, defaultFreeTrialDays: Math.max(1, Number(e.target.value) || 15) })
+              }
+              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-bold"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Every newly registered library receives this free trial automatically.
+            </p>
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-300 mb-1">
+              Default GST Rate (%)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              step={0.5}
+              value={form.gstRate ?? 18}
+              onChange={(e) => setForm({ ...form, gstRate: Math.max(0, Number(e.target.value) || 0) })}
+              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-2.5 pt-2 text-xs">
+          <label className="flex items-center gap-2.5 text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.gstEnabled)}
+              onChange={(e) => setForm({ ...form, gstEnabled: e.target.checked })}
+              className="rounded border-slate-700 bg-slate-950 text-indigo-600"
+            />
+            <span>Enable GST on Subscription Invoices & Billing</span>
+          </label>
+          <label className="flex items-center gap-2.5 text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.gstInclusive)}
+              onChange={(e) => setForm({ ...form, gstInclusive: e.target.checked })}
+              className="rounded border-slate-700 bg-slate-950 text-indigo-600"
+            />
+            <span>Plan Prices are GST Inclusive (uncheck if GST is added extra on top)</span>
+          </label>
+          <label className="flex items-center gap-2.5 text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.showPriceWithGst !== false}
+              onChange={(e) => setForm({ ...form, showPriceWithGst: e.target.checked })}
+              className="rounded border-slate-700 bg-slate-950 text-indigo-600"
+            />
+            <span>Show Prices WITH GST on Plan Cards (uncheck to display base price without GST)</span>
+          </label>
         </div>
       </div>
 

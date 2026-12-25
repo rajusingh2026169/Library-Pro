@@ -104,14 +104,14 @@ export const ReturnBookModal: React.FC<ReturnBookModalProps> = ({
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Loan Selection */}
         <div>
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
               {isHindi ? 'कौन सी किताब जमा करनी है? (Select Issued Book) *' : 'Active Borrowed Loan *'}
             </label>
             <button
               type="button"
               onClick={() => setIsScannerOpen(true)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <QrCode className="w-3.5 h-3.5" />
               {isHindi ? 'QR / बारकोड स्कैन' : 'Scan Book / Patron QR'}
@@ -142,7 +142,7 @@ export const ReturnBookModal: React.FC<ReturnBookModalProps> = ({
                   : isHindi ? 'सामान्य जारी' : 'active'}
               </Badge>
             </div>
-            <div className="grid grid-cols-2 gap-2 text-slate-600 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600 pt-1">
               <div>
                 <span className="text-slate-400 block text-[10px] uppercase font-bold">
                   {isHindi ? 'छात्र / सदस्य' : 'Patron'}
@@ -253,7 +253,7 @@ export const ReturnBookModal: React.FC<ReturnBookModalProps> = ({
         </div>
 
         {/* Buttons */}
-        <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2 sm:gap-3 pt-3 border-t border-slate-100">
           <button
             type="button"
             onClick={onClose}

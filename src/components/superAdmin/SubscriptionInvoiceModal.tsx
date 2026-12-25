@@ -20,15 +20,15 @@ export const SubscriptionInvoiceModal: React.FC<SubscriptionInvoiceModalProps> =
   const sym = payment.currencySymbol || '₹';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white text-slate-900 rounded-3xl max-w-2xl w-full shadow-2xl overflow-hidden my-4 print:shadow-none print:rounded-none">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-start sm:items-center justify-center p-2.5 sm:p-4 overflow-y-auto print:static print:p-0 print:bg-white">
+      <div className="bg-white text-slate-900 rounded-2xl sm:rounded-3xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto sm:my-4 print:shadow-none print:rounded-none print:my-0">
         {/* Non-print top toolbar */}
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white print:hidden">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-indigo-400" />
-            <h3 className="text-sm font-bold">Official Subscription Invoice & Receipt</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 sm:py-4 bg-slate-900 text-white print:hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-indigo-400 shrink-0" />
+            <h3 className="text-xs sm:text-sm font-bold truncate">Official Subscription Invoice & Receipt</h3>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => window.print()}
@@ -48,7 +48,7 @@ export const SubscriptionInvoiceModal: React.FC<SubscriptionInvoiceModalProps> =
         </div>
 
         {/* Printable Invoice Body */}
-        <div className="p-6 sm:p-8 space-y-6">
+        <div className="p-4 sm:p-8 space-y-5 sm:space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-200 pb-6">
             <div>
               <div className="flex items-center gap-2">
@@ -96,8 +96,8 @@ export const SubscriptionInvoiceModal: React.FC<SubscriptionInvoiceModalProps> =
               </p>
               <p className="text-sm font-bold text-slate-900 mt-1">{payment.libraryName}</p>
               <p className="text-xs text-slate-600">Owner: {payment.ownerName}</p>
-              <p className="text-xs text-slate-500 font-mono">{payment.ownerEmail}</p>
-              <p className="text-[11px] text-slate-500 font-mono mt-1">
+              <p className="text-xs text-slate-500 font-mono break-all">{payment.ownerEmail}</p>
+              <p className="text-[11px] text-slate-500 font-mono mt-1 break-all">
                 Code: {payment.libraryCode} • ID: {payment.libraryId}
               </p>
             </div>
@@ -138,46 +138,105 @@ export const SubscriptionInvoiceModal: React.FC<SubscriptionInvoiceModalProps> =
             </div>
           </div>
 
-          {/* Line Items Table */}
-          <div className="border border-slate-200 rounded-2xl overflow-hidden">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px]">
-                <tr>
-                  <th className="py-3 px-4">Subscription Plan</th>
-                  <th className="py-3 px-4">Billing Period</th>
-                  <th className="py-3 px-4 text-right">Amount ({payment.currency || 'INR'})</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                <tr>
-                  <td className="py-4 px-4">
-                    <p className="font-bold text-slate-900">{payment.planName}</p>
-                    <p className="text-[11px] text-slate-500">
-                      LibraryPro Multi-Tenant SaaS License
-                    </p>
-                  </td>
-                  <td className="py-4 px-4 font-mono text-slate-700">
-                    {payment.periodStart} to {payment.periodEnd}
-                  </td>
-                  <td className="py-4 px-4 text-right font-black text-slate-900 text-sm">
-                    {sym}
-                    {Number(payment.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </td>
-                </tr>
-              </tbody>
-              <tfoot className="bg-slate-50 border-t border-slate-200">
-                <tr>
-                  <td colSpan={2} className="py-3 px-4 text-right font-bold text-slate-700">
-                    Total {payment.paymentStatus === 'paid' ? 'Paid' : 'Billed'}
-                  </td>
-                  <td className="py-3 px-4 text-right font-black text-indigo-700 text-base">
-                    {sym}
-                    {Number(payment.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          {/* Line Items Table with Full GST & Discount Breakdown */}
+          {(() => {
+            const basePrice = Number(payment.basePrice ?? payment.amount) || 0;
+            const discountAmount = Number(payment.discountAmount) || 0;
+            const taxableAmount =
+              payment.taxableAmount !== undefined
+                ? Number(payment.taxableAmount)
+                : Math.max(0, basePrice - discountAmount);
+            const gstEnabled = Boolean(payment.gstEnabled && (Number(payment.gstRate) || 0) > 0);
+            const gstRate = Number(payment.gstRate) || 0;
+            const gstAmount = Number(payment.gstAmount) || 0;
+            const finalAmount = Number(payment.finalAmount ?? payment.amount) || 0;
+            const fmt = (n: number) =>
+              n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            return (
+              <div className="border border-slate-200 rounded-2xl overflow-x-auto print:overflow-visible">
+                <table className="w-full min-w-[440px] text-left text-xs">
+                  <thead className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px]">
+                    <tr>
+                      <th className="py-3 px-4">Subscription Plan</th>
+                      <th className="py-3 px-4">Billing Period</th>
+                      <th className="py-3 px-4 text-right">Amount ({payment.currency || 'INR'})</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    <tr>
+                      <td className="py-4 px-4">
+                        <p className="font-bold text-slate-900">{payment.planName}</p>
+                        <p className="text-[11px] text-slate-500">
+                          LibraryPro Multi-Tenant SaaS License
+                        </p>
+                      </td>
+                      <td className="py-4 px-4 font-mono text-slate-700">
+                        {payment.periodStart} to {payment.periodEnd}
+                      </td>
+                      <td className="py-4 px-4 text-right font-bold text-slate-900 text-sm">
+                        {sym}
+                        {fmt(basePrice)}
+                      </td>
+                    </tr>
+                  </tbody>
+                  <tfoot className="bg-slate-50 border-t border-slate-200 text-xs">
+                    <tr>
+                      <td colSpan={2} className="py-2 px-4 text-right text-slate-600 font-medium">
+                        Base Price
+                      </td>
+                      <td className="py-2 px-4 text-right font-mono font-semibold text-slate-800">
+                        {sym}
+                        {fmt(basePrice)}
+                      </td>
+                    </tr>
+                    {discountAmount > 0 && (
+                      <tr>
+                        <td colSpan={2} className="py-2 px-4 text-right text-emerald-700 font-medium">
+                          Discount
+                          {payment.couponCode ? ` (Coupon: ${payment.couponCode})` : ''}
+                          {!payment.couponCode && payment.offerName ? ` (${payment.offerName})` : ''}
+                          {payment.discountType === 'percentage' && payment.discountValue
+                            ? ` • ${payment.discountValue}%`
+                            : ''}
+                        </td>
+                        <td className="py-2 px-4 text-right font-mono font-semibold text-emerald-700">
+                          -{sym}
+                          {fmt(discountAmount)}
+                        </td>
+                      </tr>
+                    )}
+                    <tr>
+                      <td colSpan={2} className="py-2 px-4 text-right text-slate-600 font-medium">
+                        Taxable Amount
+                      </td>
+                      <td className="py-2 px-4 text-right font-mono font-semibold text-slate-800">
+                        {sym}
+                        {fmt(taxableAmount)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colSpan={2} className="py-2 px-4 text-right text-slate-600 font-medium">
+                        GST {gstEnabled ? `(${gstRate}% ${payment.gstInclusive ? 'Inclusive' : 'Extra'})` : '(Not Applied)'}
+                      </td>
+                      <td className="py-2 px-4 text-right font-mono font-semibold text-slate-800">
+                        {gstEnabled ? `${sym}${fmt(gstAmount)}` : `${sym}0.00`}
+                      </td>
+                    </tr>
+                    <tr className="border-t-2 border-slate-300 bg-indigo-50/70">
+                      <td colSpan={2} className="py-3 px-4 text-right font-black text-slate-900">
+                        Final Amount ({payment.paymentStatus === 'paid' ? 'Paid' : 'Payable'})
+                      </td>
+                      <td className="py-3 px-4 text-right font-black font-mono text-indigo-700 text-base">
+                        {sym}
+                        {fmt(finalAmount)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            );
+          })()}
 
           {payment.notes && (
             <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200">

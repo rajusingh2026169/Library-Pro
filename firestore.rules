@@ -104,6 +104,11 @@ service cloud.firestore {
       allow create, update, delete: if isSuperAdmin();
     }
 
+    match /subscriptionOffers/{offerId} {
+      allow read: if isSuperAdmin() || (isSignedIn() && resource.data.status == 'active');
+      allow create, update, delete: if isSuperAdmin();
+    }
+
     match /platform_settings/{configId} {
       allow read: if isSignedIn();
       allow create, update, delete: if isSuperAdmin();
@@ -159,7 +164,7 @@ service cloud.firestore {
         isSignedIn() &&
         belongsToLibrary(request.resource.data.libraryId) &&
         request.resource.data.paymentStatus == 'pending' &&
-        request.resource.data.status in ['active', 'pending']
+        request.resource.data.status in ['trial', 'active', 'pending']
       );
 
       allow update, delete: if isSuperAdmin();
@@ -393,6 +398,30 @@ service cloud.firestore {
       allow update: if isSuperAdmin() || (
         canTenantWrite(resource.data.libraryId) &&
         request.resource.data.libraryId == resource.data.libraryId
+      );
+      allow delete: if isSuperAdmin() || (
+        isLibraryOwner(resource.data.libraryId) &&
+        isLibraryAccountActive(resource.data.libraryId)
+      );
+    }
+
+    // ---- 16b. Reading Room Student Special & Festival Offers ----
+    match /rr_offers/{offerId} {
+      allow read: if isSuperAdmin() || (
+        isSignedIn() && belongsToLibrary(resource.data.libraryId)
+      );
+      allow create: if isSuperAdmin() || (
+        canTenantWrite(request.resource.data.libraryId) &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.discountValue is number &&
+        request.resource.data.discountValue >= 0
+      );
+      allow update: if isSuperAdmin() || (
+        canTenantWrite(resource.data.libraryId) &&
+        request.resource.data.libraryId == resource.data.libraryId &&
+        request.resource.data.discountValue is number &&
+        request.resource.data.discountValue >= 0
       );
       allow delete: if isSuperAdmin() || (
         isLibraryOwner(resource.data.libraryId) &&

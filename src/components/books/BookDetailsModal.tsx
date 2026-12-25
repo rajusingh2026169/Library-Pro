@@ -79,7 +79,7 @@ export const BookDetailsModal: React.FC<BookDetailsModalProps> = ({
               {isHindi ? 'लेखक:' : 'By'} {book.author}
             </p>
 
-            <div className="grid grid-cols-2 gap-2 mt-4 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
               <div>
                 <span className="text-slate-400 block text-[10px] uppercase font-bold">ISBN</span>
                 <span className="font-mono font-bold text-slate-800">{book.isbn}</span>
@@ -113,7 +113,7 @@ export const BookDetailsModal: React.FC<BookDetailsModalProps> = ({
         </div>
 
         {/* Copies & Inventory Metrics */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
             <span className="text-[10px] font-bold text-slate-400 uppercase">
               {isHindi ? 'कुल प्रतियां' : 'Total Copies'}
@@ -190,7 +190,7 @@ export const BookDetailsModal: React.FC<BookDetailsModalProps> = ({
             {isHindi ? 'किताब का QR / बारकोड टैग (Print Tag)' : 'Print Asset QR / Spine Tag'}
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               onClick={() => {
                 onClose();

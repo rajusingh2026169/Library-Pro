@@ -143,8 +143,10 @@ export const PlanManagementModal: React.FC<PlanManagementModalProps> = ({
                   >
                     <option value="daily">Daily Pass</option>
                     <option value="monthly">Monthly Subscription</option>
-                    <option value="quarterly">Quarterly Package</option>
-                    <option value="yearly">Yearly Package</option>
+                    <option value="quarterly">Quarterly Package (3 Months)</option>
+                    <option value="half_yearly">Half-Yearly Package (6 Months)</option>
+                    <option value="yearly">Yearly Package (12 Months)</option>
+                    <option value="custom">Custom Plan</option>
                   </select>
                 </div>
 

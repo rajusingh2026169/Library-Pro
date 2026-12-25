@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import { useApp } from '../../context/AppContext';
-import { ShiftType } from '../../types/readingRoom';
+import { ShiftType, RRDiscountType } from '../../types/readingRoom';
+import { calculatePricingBreakdown, isOfferActiveForPlan, formatInr } from '../../lib/pricing';
 
 interface AdmissionModalProps {
   isOpen: boolean;
@@ -39,7 +40,7 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
   preselectedSeatId,
   onSuccess,
 }) => {
-  const { plans, seats, registerStudent } = useReadingRoom();
+  const { plans, seats, offers, registerStudent } = useReadingRoom();
   const { settings, addToast } = useApp();
 
   const [name, setName] = useState('');
@@ -56,23 +57,44 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
   const [emergencyContact, setEmergencyContact] = useState('');
   const [notes, setNotes] = useState('');
 
-  // Initial payment
+  // Initial payment with offer, discount type & GST breakdown
   const [collectPaymentNow, setCollectPaymentNow] = useState(true);
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
-  const [discount, setDiscount] = useState<number>(0);
+  const [selectedOfferId, setSelectedOfferId] = useState<string>('');
+  const [discountType, setDiscountType] = useState<RRDiscountType>('none');
+  const [discountValue, setDiscountValue] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI' | 'ONLINE' | 'CARD'>('UPI');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Available seats filter
   const availableSeats = seats.filter((s) => s.status === 'available' || s.id === preselectedSeatId);
   const selectedPlan = plans.find((p) => p.id === planId) || plans[0];
+  const applicableOffers = offers.filter((o) => isOfferActiveForPlan(o, selectedPlan?.id));
+  const selectedOffer = offers.find((o) => o.id === selectedOfferId) || null;
 
-  // Sync initial payment when plan changes
+  const gstEnabled = Boolean(settings.studentGstEnabled);
+  const gstRate = Number(settings.studentGstRate ?? 18);
+  const gstInclusive = Boolean(settings.studentGstInclusive);
+
+  const feeBreakdown = React.useMemo(
+    () =>
+      calculatePricingBreakdown({
+        basePrice: selectedPlan?.fee || 0,
+        discountType,
+        discountValue,
+        gstEnabled,
+        gstRate,
+        gstInclusive,
+      }),
+    [selectedPlan?.fee, discountType, discountValue, gstEnabled, gstRate, gstInclusive]
+  );
+
+  // Sync initial payment when plan, discount, or GST changes
   React.useEffect(() => {
     if (selectedPlan && collectPaymentNow) {
-      setPaymentAmount(Math.max(0, selectedPlan.fee - discount));
+      setPaymentAmount(feeBreakdown.finalAmount);
     }
-  }, [planId, discount, collectPaymentNow]);
+  }, [feeBreakdown.finalAmount, collectPaymentNow, selectedPlan]);
 
   if (!isOpen) return null;
 
@@ -112,8 +134,17 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
           collectPaymentNow && paymentAmount > 0
             ? {
                 amount: paymentAmount,
+                baseAmount: feeBreakdown.basePrice,
+                discount: feeBreakdown.discountAmount,
+                discountType: feeBreakdown.discountType,
+                discountValue: feeBreakdown.discountValue,
+                offerId: selectedOffer?.id || '',
+                offerName: selectedOffer?.title || '',
+                offerCode: selectedOffer?.code || '',
+                gstEnabled: feeBreakdown.gstEnabled,
+                gstRate: feeBreakdown.gstRate,
+                gstInclusive: feeBreakdown.gstInclusive,
                 paymentMethod,
-                discount,
               }
             : undefined,
       });
@@ -414,54 +445,128 @@ export const AdmissionModal: React.FC<AdmissionModalProps> = ({
             </div>
 
             {collectPaymentNow && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Paying Amount ({settings.currencySymbol || '₹'})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                  {selectedPlan && (
-                    <span className="text-[10px] text-slate-500 block mt-0.5">
-                      Total Plan Fee: {settings.currencySymbol || '₹'}
-                      {selectedPlan.fee}
+              <div className="space-y-3 pt-2">
+                {applicableOffers.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Apply Festival / Special Offer (ऑफर)
+                    </label>
+                    <select
+                      value={selectedOfferId}
+                      onChange={(e) => {
+                        const oId = e.target.value;
+                        setSelectedOfferId(oId);
+                        const offer = offers.find((o) => o.id === oId);
+                        if (offer) {
+                          setDiscountType(offer.discountType);
+                          setDiscountValue(offer.discountValue);
+                        } else {
+                          setDiscountType('none');
+                          setDiscountValue(0);
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-amber-50/40 text-xs font-semibold"
+                    >
+                      <option value="">-- No Offer --</option>
+                      {applicableOffers.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.title} {o.code ? `(${o.code})` : ''} —{' '}
+                          {o.discountType === 'percentage' ? `${o.discountValue}% OFF` : `₹${o.discountValue} OFF`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Discount Type
+                    </label>
+                    <select
+                      value={discountType}
+                      onChange={(e) => {
+                        const val = e.target.value as RRDiscountType;
+                        setDiscountType(val);
+                        if (val === 'none') setDiscountValue(0);
+                        setSelectedOfferId('');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+                    >
+                      <option value="none">None</option>
+                      <option value="percentage">% Percent</option>
+                      <option value="fixed">₹ Fixed</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Discount ({discountType === 'percentage' ? '%' : '₹'})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={discountType === 'percentage' ? 100 : undefined}
+                      disabled={discountType === 'none'}
+                      value={discountValue}
+                      onChange={(e) => {
+                        setDiscountValue(Number(e.target.value));
+                        setSelectedOfferId('');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold disabled:bg-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Paying Amount ({settings.currencySymbol || '₹'})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={paymentAmount}
+                      onChange={(e) => setPaymentAmount(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Payment Mode
+                    </label>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as any)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="UPI">UPI</option>
+                      <option value="CASH">Cash</option>
+                      <option value="CARD">Card</option>
+                      <option value="ONLINE">Online</option>
+                    </select>
+                  </div>
+                </div>
+
+                {selectedPlan && (
+                  <div className="bg-white rounded-xl border border-slate-200 p-3 text-[11px] font-mono flex flex-wrap items-center justify-between gap-2 text-slate-700">
+                    <span>Base: {formatInr(feeBreakdown.basePrice, true)}</span>
+                    {feeBreakdown.discountAmount > 0 && (
+                      <span className="text-amber-700">
+                        Disc: -{formatInr(feeBreakdown.discountAmount, true)}
+                      </span>
+                    )}
+                    <span>Taxable: {formatInr(feeBreakdown.taxableAmount, true)}</span>
+                    {feeBreakdown.gstEnabled && (
+                      <span className="text-indigo-700">
+                        GST ({feeBreakdown.gstRate}%): {formatInr(feeBreakdown.gstAmount, true)}
+                      </span>
+                    )}
+                    <span className="font-black text-emerald-700">
+                      Total: {formatInr(feeBreakdown.finalAmount, true)}
                     </span>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Discount / Concession ({settings.currencySymbol || '₹'})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={discount}
-                    onChange={(e) => setDiscount(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Payment Mode (माध्यम)
-                  </label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="UPI">UPI (Google Pay / PhonePe / Paytm)</option>
-                    <option value="CASH">Cash Payment (नकद)</option>
-                    <option value="CARD">Debit / Credit Card</option>
-                    <option value="ONLINE">Bank Transfer / Net Banking</option>
-                  </select>
-                </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -130,7 +130,7 @@ export const LibraryDetailsView: React.FC<LibraryDetailsViewProps> = ({
                 Subscription: {subStatus}
               </span>
             </div>
-            <p className="text-xs text-slate-400 font-mono mt-1">
+            <p className="text-xs text-slate-400 font-mono mt-1 break-all">
               Code: {library.code} • Unique ID: {library.id}
             </p>
           </div>
@@ -299,7 +299,7 @@ export const LibraryDetailsView: React.FC<LibraryDetailsViewProps> = ({
                 </span>
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
               <div>
                 <span className="text-slate-500 block text-[11px]">Registration Date</span>
                 <span className="font-mono text-slate-200">
@@ -338,9 +338,9 @@ export const LibraryDetailsView: React.FC<LibraryDetailsViewProps> = ({
               <span className="text-slate-500 block text-[11px]">Director / Owner Name</span>
               <span className="font-bold text-white text-sm">{library.ownerName}</span>
             </div>
-            <div className="flex items-center gap-2 text-slate-300 font-mono">
-              <Mail className="w-3.5 h-3.5 text-slate-500" />
-              <span>{library.ownerEmail}</span>
+            <div className="flex items-center gap-2 text-slate-300 font-mono min-w-0">
+              <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span className="break-all">{library.ownerEmail}</span>
             </div>
             <div className="flex items-center gap-2 text-slate-300 font-mono">
               <Phone className="w-3.5 h-3.5 text-slate-500" />
@@ -382,7 +382,7 @@ export const LibraryDetailsView: React.FC<LibraryDetailsViewProps> = ({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800 text-xs">
               <div>
                 <span className="text-slate-500 block text-[11px]">Start Date</span>
                 <span className="font-mono text-slate-200">{startDate}</span>
@@ -453,7 +453,7 @@ export const LibraryDetailsView: React.FC<LibraryDetailsViewProps> = ({
               {libPayments.map((p) => (
                 <div
                   key={p.id}
-                  className="p-3 rounded-2xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-3 text-xs"
+                  className="p-3 rounded-2xl bg-slate-950 border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">

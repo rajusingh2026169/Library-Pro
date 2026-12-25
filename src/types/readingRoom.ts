@@ -1,8 +1,9 @@
-export type PlanType = 'daily' | 'monthly' | 'quarterly' | 'yearly';
+export type PlanType = 'daily' | 'monthly' | 'quarterly' | 'half_yearly' | 'yearly' | 'custom';
 export type SeatStatus = 'available' | 'occupied' | 'reserved' | 'maintenance';
 export type ShiftType = 'full_day' | 'morning' | 'evening' | 'night';
 export type AttendanceStatus = 'present' | 'absent' | 'half_day';
 export type RRRole = 'SUPER_ADMIN' | 'LIBRARIAN' | 'ASSISTANT';
+export type RRDiscountType = 'none' | 'percentage' | 'fixed';
 
 export interface RRPlan {
   id: string;
@@ -14,6 +15,23 @@ export interface RRPlan {
   description: string;
   features?: string[];
   isActive: boolean;
+}
+
+export interface RROffer {
+  id: string;
+  libraryId: string;
+  title: string;
+  code?: string;
+  offerType: 'special' | 'festival' | 'student';
+  discountType: 'percentage' | 'fixed';
+  discountValue: number;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  applicablePlanIds: string[]; // ['all'] or specific plan IDs
+  description?: string;
+  status: 'active' | 'inactive';
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface RRStudent {
@@ -38,6 +56,10 @@ export interface RRStudent {
   feeAmount: number;
   paidAmount: number;
   dueAmount: number;
+  // Per-student special discount (configured by Library Owner)
+  specialDiscountType?: RRDiscountType;
+  specialDiscountValue?: number;
+  specialDiscountNote?: string;
   status: 'active' | 'expired' | 'inactive';
   emergencyContact?: string;
   notes?: string;
@@ -73,6 +95,18 @@ export interface RRPayment {
   amount: number;
   discount: number;
   netAmount: number;
+  // Detailed pricing / offer / GST breakdown (backward-compatible)
+  baseAmount?: number;
+  discountType?: RRDiscountType;
+  discountValue?: number;
+  offerId?: string;
+  offerName?: string;
+  offerCode?: string;
+  taxableAmount?: number;
+  gstEnabled?: boolean;
+  gstRate?: number;
+  gstInclusive?: boolean;
+  gstAmount?: number;
   paymentMethod: 'CASH' | 'UPI' | 'ONLINE' | 'CARD';
   paymentDate: string; // YYYY-MM-DD or ISO
   periodStart: string;
@@ -105,6 +139,9 @@ export interface ReadingRoomMetrics {
   todayAttendance: number;
   currentlyPresent: number;
   monthlyFeeCollection: number;
+  totalFeeCollection: number;
+  totalDiscountGiven: number;
+  totalGstCollected: number;
   pendingFees: number;
   expiringIn3Days: number;
   expiredCount: number;

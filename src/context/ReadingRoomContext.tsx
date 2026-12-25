@@ -3,11 +3,14 @@ import {
   RRStudent,
   RRSeat,
   RRPlan,
+  RROffer,
   RRPayment,
   RRAttendance,
   ReadingRoomMetrics,
   ShiftType,
+  RRDiscountType,
 } from '../types/readingRoom';
+import { calculatePricingBreakdown } from '../lib/pricing';
 import {
   auth,
   firestore,
@@ -26,6 +29,21 @@ import {
 } from '../services/firebase';
 import { useTenant } from './TenantContext';
 
+interface FeeBreakdownInput {
+  amount: number;
+  baseAmount?: number;
+  discount?: number;
+  discountType?: RRDiscountType;
+  discountValue?: number;
+  offerId?: string;
+  offerName?: string;
+  offerCode?: string;
+  gstEnabled?: boolean;
+  gstRate?: number;
+  gstInclusive?: boolean;
+  paymentMethod: 'CASH' | 'UPI' | 'ONLINE' | 'CARD';
+}
+
 interface RegisterStudentInput {
   name: string;
   mobile: string;
@@ -40,17 +58,17 @@ interface RegisterStudentInput {
   photoUrl?: string;
   emergencyContact?: string;
   notes?: string;
-  initialPayment?: {
-    amount: number;
-    paymentMethod: 'CASH' | 'UPI' | 'ONLINE' | 'CARD';
-    discount?: number;
-  };
+  specialDiscountType?: RRDiscountType;
+  specialDiscountValue?: number;
+  specialDiscountNote?: string;
+  initialPayment?: FeeBreakdownInput;
 }
 
 interface ReadingRoomContextType {
   students: RRStudent[];
   seats: RRSeat[];
   plans: RRPlan[];
+  offers: RROffer[];
   payments: RRPayment[];
   attendance: RRAttendance[];
   metrics: ReadingRoomMetrics;
@@ -76,12 +94,16 @@ interface ReadingRoomContextType {
   savePlan: (plan: Omit<RRPlan, 'id'> & { id?: string }) => Promise<{ success: boolean; error?: string }>;
   togglePlanStatus: (planId: string) => Promise<{ success: boolean; error?: string }>;
 
+  // Student Offers & Festival Discounts Actions (strictly tenant-isolated)
+  saveOffer: (
+    offer: Omit<RROffer, 'id' | 'libraryId' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => Promise<{ success: boolean; error?: string }>;
+  toggleOfferStatus: (offerId: string) => Promise<{ success: boolean; error?: string }>;
+  deleteOffer: (offerId: string) => Promise<{ success: boolean; error?: string }>;
+
   // Fee & Receipt Actions
-  collectFee: (params: {
+  collectFee: (params: FeeBreakdownInput & {
     studentId: string;
-    amount: number;
-    paymentMethod: 'CASH' | 'UPI' | 'ONLINE' | 'CARD';
-    discount?: number;
     planId?: string;
     notes?: string;
   }) => Promise<{ success: boolean; receipt?: RRPayment; error?: string }>;
@@ -171,6 +193,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
   const [students, setStudents] = useState<RRStudent[]>([]);
   const [seats, setSeats] = useState<RRSeat[]>([]);
   const [plans, setPlans] = useState<RRPlan[]>(DEFAULT_PLANS);
+  const [offers, setOffers] = useState<RROffer[]>([]);
   const [payments, setPayments] = useState<RRPayment[]>([]);
   const [attendance, setAttendance] = useState<RRAttendance[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -283,6 +306,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     const qStudents = query(collection(firestore, 'rr_students'), where('libraryId', '==', currentLibraryId));
     const qSeats = query(collection(firestore, 'rr_seats'), where('libraryId', '==', currentLibraryId));
     const qPlans = query(collection(firestore, 'rr_plans'), where('libraryId', '==', currentLibraryId));
+    const qOffers = query(collection(firestore, 'rr_offers'), where('libraryId', '==', currentLibraryId));
     const qPayments = query(collection(firestore, 'rr_payments'), where('libraryId', '==', currentLibraryId));
     const qAttendance = query(collection(firestore, 'rr_attendance'), where('libraryId', '==', currentLibraryId));
 
@@ -321,6 +345,18 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       (err) => console.warn('rr_plans onSnapshot warning:', err?.code || err?.message)
     );
 
+    const unsubOffers = onSnapshot(
+      qOffers,
+      (snap) => {
+        const loaded: RROffer[] = snap.docs.map((d) => ({ ...(d.data() as RROffer), id: d.id }));
+        loaded.sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+        setOffers(loaded);
+      },
+      (err) => console.warn('rr_offers onSnapshot warning:', err?.code || err?.message)
+    );
+
     const unsubPayments = onSnapshot(
       qPayments,
       (snap) => {
@@ -345,6 +381,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       unsubStudents();
       unsubSeats();
       unsubPlans();
+      unsubOffers();
       unsubPayments();
       unsubAttendance();
     };
@@ -371,11 +408,15 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     const todayAttendance = todayLogs.length;
     const currentlyPresent = todayLogs.filter((a) => !a.checkOutTime).length;
 
-    // Monthly Fee Collection (current month payments)
+    // Monthly & total fee collection, discounts given, and GST collected
     const currentMonthPrefix = today.slice(0, 7); // e.g. "2026-02"
     const monthlyFeeCollection = payments
       .filter((p) => p.paymentDate.startsWith(currentMonthPrefix))
-      .reduce((sum, p) => sum + (p.netAmount || 0), 0);
+      .reduce((sum, p) => sum + (Number(p.netAmount) || 0), 0);
+
+    const totalFeeCollection = payments.reduce((sum, p) => sum + (Number(p.netAmount) || 0), 0);
+    const totalDiscountGiven = payments.reduce((sum, p) => sum + (Number(p.discount) || 0), 0);
+    const totalGstCollected = payments.reduce((sum, p) => sum + (Number(p.gstAmount) || 0), 0);
 
     const pendingFees = students.reduce((sum, s) => sum + (s.dueAmount || 0), 0);
 
@@ -400,6 +441,9 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       todayAttendance,
       currentlyPresent,
       monthlyFeeCollection,
+      totalFeeCollection,
+      totalDiscountGiven,
+      totalGstCollected,
       pendingFees,
       expiringIn3Days,
       expiredCount,
@@ -441,9 +485,23 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         }
       }
 
-      const initialPaid = data.initialPayment ? data.initialPayment.amount : 0;
-      const discount = data.initialPayment?.discount || 0;
-      const netPayable = Math.max(0, selectedPlan.fee - discount);
+      const initPay = data.initialPayment;
+      const calcInit = initPay
+        ? calculatePricingBreakdown({
+            basePrice: initPay.baseAmount ?? selectedPlan.fee,
+            discountType:
+              initPay.discountType ||
+              (initPay.discount && initPay.discount > 0 ? 'fixed' : 'none'),
+            discountValue: initPay.discountValue ?? (initPay.discount || 0),
+            gstEnabled: initPay.gstEnabled,
+            gstRate: initPay.gstRate,
+            gstInclusive: initPay.gstInclusive,
+          })
+        : null;
+
+      const initialPaid = initPay ? initPay.amount : 0;
+      const discount = calcInit ? calcInit.discountAmount : 0;
+      const netPayable = calcInit ? calcInit.finalAmount : selectedPlan.fee;
       const due = Math.max(0, netPayable - initialPaid);
 
       const newStudent: RRStudent = {
@@ -468,6 +526,9 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         feeAmount: selectedPlan.fee,
         paidAmount: initialPaid,
         dueAmount: due,
+        specialDiscountType: data.specialDiscountType || 'none',
+        specialDiscountValue: data.specialDiscountValue || 0,
+        specialDiscountNote: data.specialDiscountNote || '',
         status: 'active',
         emergencyContact: data.emergencyContact || '',
         notes: data.notes || '',
@@ -488,7 +549,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       }
 
       let generatedReceipt: RRPayment | undefined;
-      if (data.initialPayment && initialPaid > 0) {
+      if (initPay && initialPaid > 0 && calcInit) {
         const receiptNo = generateNextReceiptNumber();
         const payId = `pay_rr_${Date.now()}`;
         generatedReceipt = {
@@ -505,7 +566,18 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
           amount: initialPaid,
           discount,
           netAmount: initialPaid,
-          paymentMethod: data.initialPayment.paymentMethod,
+          baseAmount: calcInit.basePrice,
+          discountType: calcInit.discountType,
+          discountValue: calcInit.discountValue,
+          offerId: initPay.offerId || '',
+          offerName: initPay.offerName || '',
+          offerCode: initPay.offerCode || '',
+          taxableAmount: calcInit.taxableAmount,
+          gstEnabled: calcInit.gstEnabled,
+          gstRate: calcInit.gstRate,
+          gstInclusive: calcInit.gstInclusive,
+          gstAmount: calcInit.gstAmount,
+          paymentMethod: initPay.paymentMethod,
           paymentDate: new Date().toISOString().split('T')[0],
           periodStart: newStudent.joiningDate,
           periodEnd: expiryDateStr,
@@ -977,12 +1049,86 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     }
   };
 
-  // 10. Collect Fee & Generate Receipt
-  const collectFee = async (params: {
+  // 9b. Student Offers & Festival Discounts CRUD (Tenant Isolated)
+  const saveOffer = async (
+    offerInput: Omit<RROffer, 'id' | 'libraryId' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => {
+    const blocked = checkWriteAllowed('blockFeeCollection');
+    if (blocked) return { success: false, error: blocked };
+    if (!currentLibraryId) return { success: false, error: 'No active library found.' };
+    try {
+      const libId = currentLibraryId;
+      const offerId = offerInput.id || `offer_${libId}_${Date.now()}`;
+      const existing = offers.find((o) => o.id === offerId);
+      const nowIso = new Date().toISOString();
+      const fullOffer: RROffer = {
+        ...offerInput,
+        id: offerId,
+        libraryId: libId,
+        title: offerInput.title.trim(),
+        code: (offerInput.code || '').trim().toUpperCase(),
+        discountValue: Math.max(0, Number(offerInput.discountValue) || 0),
+        applicablePlanIds:
+          offerInput.applicablePlanIds && offerInput.applicablePlanIds.length > 0
+            ? offerInput.applicablePlanIds
+            : ['all'],
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      await setDoc(doc(firestore, 'rr_offers', offerId), sanitizeForFirestore(fullOffer));
+      setOffers((prev) => {
+        const idx = prev.findIndex((o) => o.id === offerId);
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = fullOffer;
+          return updated;
+        }
+        return [fullOffer, ...prev];
+      });
+      return { success: true };
+    } catch (err: any) {
+      console.error('Error saving offer:', err);
+      return { success: false, error: err?.message || 'Failed to save offer.' };
+    }
+  };
+
+  const toggleOfferStatus = async (offerId: string) => {
+    const blocked = checkWriteAllowed('blockFeeCollection');
+    if (blocked) return { success: false, error: blocked };
+    try {
+      const offer = offers.find((o) => o.id === offerId);
+      if (!offer) return { success: false, error: 'Offer not found.' };
+      const nextStatus = offer.status === 'active' ? 'inactive' : 'active';
+      await updateDoc(doc(firestore, 'rr_offers', offerId), {
+        status: nextStatus,
+        updatedAt: new Date().toISOString(),
+      });
+      setOffers((prev) =>
+        prev.map((o) => (o.id === offerId ? { ...o, status: nextStatus } : o))
+      );
+      return { success: true };
+    } catch (err: any) {
+      console.error('Error toggling offer:', err);
+      return { success: false, error: err?.message || 'Failed to toggle offer.' };
+    }
+  };
+
+  const deleteOffer = async (offerId: string) => {
+    const blocked = checkWriteAllowed('blockFeeCollection');
+    if (blocked) return { success: false, error: blocked };
+    try {
+      await deleteDoc(doc(firestore, 'rr_offers', offerId));
+      setOffers((prev) => prev.filter((o) => o.id !== offerId));
+      return { success: true };
+    } catch (err: any) {
+      console.error('Error deleting offer:', err);
+      return { success: false, error: err?.message || 'Failed to delete offer.' };
+    }
+  };
+
+  // 10. Collect Fee & Generate Receipt (supports Offer, %/Fixed Discount & GST breakdown)
+  const collectFee = async (params: FeeBreakdownInput & {
     studentId: string;
-    amount: number;
-    paymentMethod: 'CASH' | 'UPI' | 'ONLINE' | 'CARD';
-    discount?: number;
     planId?: string;
     notes?: string;
   }) => {
@@ -993,20 +1139,33 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       const student = students.find((s) => s.id === params.studentId);
       if (!student) return { success: false, error: 'Student not found.' };
 
-      const plan = params.planId ? plans.find((p) => p.id === params.planId) || plans[0] : plans.find((p) => p.id === student.planId) || plans[0];
+      const plan = params.planId
+        ? plans.find((p) => p.id === params.planId) || plans[0]
+        : plans.find((p) => p.id === student.planId) || plans[0];
       const receiptNo = generateNextReceiptNumber();
       const payId = `pay_rr_${Date.now()}`;
       const today = new Date().toISOString().split('T')[0];
 
       // Calculate extended expiry date
-      let newExpiry = student.expiryDate;
       const baseDate = new Date(student.expiryDate > today ? student.expiryDate : today);
       baseDate.setDate(baseDate.getDate() + (plan ? plan.durationDays : 30));
-      newExpiry = baseDate.toISOString().split('T')[0];
+      const newExpiry = baseDate.toISOString().split('T')[0];
 
-      const newPaid = (student.paidAmount || 0) + params.amount;
-      const discount = params.discount || 0;
-      const newDue = Math.max(0, (student.dueAmount || 0) - params.amount - discount);
+      const calc = calculatePricingBreakdown({
+        basePrice: params.baseAmount ?? params.amount,
+        discountType:
+          params.discountType ||
+          (params.discount && params.discount > 0 ? 'fixed' : 'none'),
+        discountValue: params.discountValue ?? (params.discount || 0),
+        gstEnabled: params.gstEnabled,
+        gstRate: params.gstRate,
+        gstInclusive: params.gstInclusive,
+      });
+
+      const paidNow = params.amount;
+      const discountAmt = calc.discountAmount;
+      const newPaid = (student.paidAmount || 0) + paidNow;
+      const newDue = Math.max(0, (student.dueAmount || 0) - paidNow - discountAmt);
 
       const receipt: RRPayment = {
         id: payId,
@@ -1019,9 +1178,20 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         planId: plan.id,
         planName: plan.name,
         seatNumber: student.allottedSeatNumber,
-        amount: params.amount,
-        discount,
-        netAmount: params.amount,
+        amount: paidNow,
+        discount: discountAmt,
+        netAmount: paidNow,
+        baseAmount: calc.basePrice,
+        discountType: calc.discountType,
+        discountValue: calc.discountValue,
+        offerId: params.offerId || '',
+        offerName: params.offerName || '',
+        offerCode: params.offerCode || '',
+        taxableAmount: calc.taxableAmount,
+        gstEnabled: calc.gstEnabled,
+        gstRate: calc.gstRate,
+        gstInclusive: calc.gstInclusive,
+        gstAmount: calc.gstAmount,
         paymentMethod: params.paymentMethod,
         paymentDate: today,
         periodStart: today,
@@ -1160,6 +1330,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         students,
         seats,
         plans,
+        offers,
         payments,
         attendance,
         metrics,
@@ -1175,6 +1346,9 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         adjustSeatCount,
         savePlan,
         togglePlanStatus,
+        saveOffer,
+        toggleOfferStatus,
+        deleteOffer,
         collectFee,
         checkInStudent,
         checkOutStudent,

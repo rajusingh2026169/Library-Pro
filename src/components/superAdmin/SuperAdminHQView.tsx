@@ -30,6 +30,7 @@ import {
   Download,
   Eye,
   RefreshCw,
+  Tag,
 } from 'lucide-react';
 import { useTenant, RegisterLibraryPayload } from '../../context/TenantContext';
 import { useAuth } from '../../context/AuthContext';
@@ -43,12 +44,14 @@ import {
   ActivityLogsView,
   PlatformSettingsView,
 } from './SubscriptionManagementViews';
+import { SubscriptionOffersView } from './SubscriptionOffersView';
 
 type SuperAdminTab =
   | 'overview'
   | 'libraries'
   | 'subscriptions'
   | 'plans'
+  | 'offers'
   | 'payments'
   | 'reports'
   | 'activity'
@@ -58,6 +61,7 @@ export const SuperAdminHQView: React.FC = () => {
   const {
     libraries,
     subscriptionPlans,
+    subscriptionOffers,
     subscriptions,
     subscriptionPayments,
     platformLogs,
@@ -347,6 +351,7 @@ export const SuperAdminHQView: React.FC = () => {
     { id: 'libraries', label: 'Libraries', icon: Building2, badge: libraries.length },
     { id: 'subscriptions', label: 'Subscriptions', icon: CreditCard, badge: subscriptions.length },
     { id: 'plans', label: 'Plans', icon: Layers, badge: subscriptionPlans.length },
+    { id: 'offers', label: 'Offers & Coupons', icon: Tag, badge: subscriptionOffers.length },
     { id: 'payments', label: 'Payments', icon: Receipt, badge: subscriptionPayments.length },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     { id: 'activity', label: 'Activity Logs', icon: History },
@@ -408,8 +413,8 @@ export const SuperAdminHQView: React.FC = () => {
 
       {/* Super Admin Sidebar */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-slate-900 border-r border-slate-800 flex flex-col transition-transform duration-200 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        className={`fixed top-0 bottom-0 left-0 z-40 w-[min(16rem,85vw)] lg:w-64 bg-slate-900 border-r border-slate-800 flex flex-col transition-transform duration-200 ${
+          mobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
         }`}
       >
         <div className="h-16 px-5 border-b border-slate-800 flex items-center justify-between">
@@ -491,17 +496,17 @@ export const SuperAdminHQView: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-h-screen min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-16 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 h-16 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white"
+              className="lg:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div>
-              <h1 className="text-sm sm:text-base font-black text-white capitalize">
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-black text-white capitalize truncate">
                 {selectedLibrary ? `Library Details — ${selectedLibrary.name}` : activeTab.replace('_', ' ')}
               </h1>
               <p className="text-[11px] text-slate-400 hidden sm:block">
@@ -513,14 +518,14 @@ export const SuperAdminHQView: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsRegisterModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md shadow-indigo-600/25 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md shadow-indigo-600/25 transition cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Library</span>
+            <span className="hidden xs:inline sm:inline">Add Library</span>
           </button>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-3 sm:p-8 max-w-7xl w-full mx-auto space-y-6 min-w-0">
           {/* Library Details Drill-Down Page */}
           {selectedLibrary ? (
             <LibraryDetailsView
@@ -566,62 +571,70 @@ export const SuperAdminHQView: React.FC = () => {
           ) : activeTab === 'overview' ? (
             /* ================= OVERVIEW TAB ================= */
             <div className="space-y-6 animate-fade-in">
-              {/* 7 Core SaaS KPI Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3.5">
+              {/* Requested SaaS Overview KPIs */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
                   <span className="text-[10px] font-bold uppercase text-slate-400">
-                    Total Libraries
+                    Total Registered Libraries
                   </span>
                   <p className="text-2xl font-black text-white mt-1.5">
                     {superAdminStats.totalLibraries}
                   </p>
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+                  <span className="text-[10px] font-bold uppercase text-cyan-400">
+                    Free Trial Libraries
+                  </span>
+                  <p className="text-2xl font-black text-cyan-400 mt-1.5">
+                    {superAdminStats.freeTrialLibraries}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
                   <span className="text-[10px] font-bold uppercase text-emerald-400">
-                    Active Libraries
+                    Active Subscriptions
                   </span>
                   <p className="text-2xl font-black text-emerald-400 mt-1.5">
-                    {superAdminStats.activeLibraries}
+                    {superAdminStats.activeSubscriptions}
                   </p>
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
                   <span className="text-[10px] font-bold uppercase text-rose-400">
-                    Suspended
+                    Expired Subscriptions
                   </span>
                   <p className="text-2xl font-black text-rose-400 mt-1.5">
-                    {superAdminStats.suspendedLibraries}
-                  </p>
-                </div>
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
-                  <span className="text-[10px] font-bold uppercase text-amber-400">
-                    Pending
-                  </span>
-                  <p className="text-2xl font-black text-amber-300 mt-1.5">
-                    {superAdminStats.pendingLibraries}
-                  </p>
-                </div>
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
-                  <span className="text-[10px] font-bold uppercase text-orange-400">
-                    Expired Subs
-                  </span>
-                  <p className="text-2xl font-black text-orange-400 mt-1.5">
                     {superAdminStats.expiredSubscriptions}
                   </p>
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
-                  <span className="text-[10px] font-bold uppercase text-indigo-400">
-                    Subscribers
+                  <span className="text-[10px] font-bold uppercase text-emerald-300">
+                    Total Subscription Revenue
                   </span>
-                  <p className="text-2xl font-black text-indigo-300 mt-1.5">
-                    {superAdminStats.totalSubscribers}
+                  <p className="text-2xl font-black text-white mt-1.5">
+                    ₹{superAdminStats.totalSubscriptionRevenue.toLocaleString('en-IN')}
                   </p>
                 </div>
-                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 col-span-2 md:col-span-2 xl:col-span-1">
-                  <span className="text-[10px] font-bold uppercase text-cyan-400">
-                    Monthly Revenue
+                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+                  <span className="text-[10px] font-bold uppercase text-amber-400">
+                    Discount Given
                   </span>
-                  <p className="text-xl font-black text-white mt-1.5">
-                    ₹{superAdminStats.monthlySubscriptionRevenue.toLocaleString('en-IN')}
+                  <p className="text-2xl font-black text-amber-300 mt-1.5">
+                    ₹{superAdminStats.totalDiscountGiven.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+                  <span className="text-[10px] font-bold uppercase text-indigo-400">
+                    GST Collected
+                  </span>
+                  <p className="text-2xl font-black text-indigo-300 mt-1.5">
+                    ₹{superAdminStats.totalGstCollected.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+                  <span className="text-[10px] font-bold uppercase text-orange-400">
+                    Upcoming Renewals
+                  </span>
+                  <p className="text-2xl font-black text-orange-400 mt-1.5">
+                    {superAdminStats.upcomingRenewalsCount}
                   </p>
                 </div>
               </div>
@@ -789,15 +802,15 @@ export const SuperAdminHQView: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <div className="relative">
+                  <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+                    <div className="relative flex-1 sm:flex-none min-w-[180px]">
                       <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Search name, code, owner, city..."
-                        className="pl-9 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder-slate-500 w-56"
+                        className="pl-9 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder-slate-500 w-full sm:w-56"
                       />
                     </div>
 
@@ -993,6 +1006,8 @@ export const SuperAdminHQView: React.FC = () => {
             />
           ) : activeTab === 'plans' ? (
             <PlansView showToast={showToast} />
+          ) : activeTab === 'offers' ? (
+            <SubscriptionOffersView showToast={showToast} />
           ) : activeTab === 'payments' ? (
             <PaymentsView
               showToast={showToast}
@@ -1015,8 +1030,8 @@ export const SuperAdminHQView: React.FC = () => {
 
       {/* MODAL 1: Add New Library Tenant */}
       {isRegisterModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl my-6">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-8 max-w-lg w-full shadow-2xl my-auto sm:my-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-5">
               <div className="flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-indigo-400" />
@@ -1057,7 +1072,7 @@ export const SuperAdminHQView: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">
                     Branch Code *
@@ -1093,7 +1108,7 @@ export const SuperAdminHQView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">
                     Owner Name *
@@ -1126,7 +1141,7 @@ export const SuperAdminHQView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Mobile *</label>
                   <input
@@ -1162,7 +1177,7 @@ export const SuperAdminHQView: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">
                     Owner Password *
@@ -1223,8 +1238,8 @@ export const SuperAdminHQView: React.FC = () => {
 
       {/* MODAL 2: Suspend Library */}
       {suspendingLibrary && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-rose-900/60 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-rose-900/60 rounded-3xl p-4 sm:p-6 max-w-md w-full shadow-2xl space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             <div className="flex items-center gap-3 text-rose-400">
               <AlertTriangle className="w-6 h-6 shrink-0" />
               <h3 className="text-base font-bold text-white">Suspend Library Tenant</h3>
@@ -1263,8 +1278,8 @@ export const SuperAdminHQView: React.FC = () => {
 
       {/* MODAL 3: Safe Delete Library with Pre-Delete JSON Export Backup */}
       {deletingLibrary && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-rose-900/60 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-rose-900/60 rounded-3xl p-4 sm:p-6 max-w-md w-full shadow-2xl space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             <div className="flex items-center gap-3 text-rose-400">
               <Trash2 className="w-6 h-6 shrink-0" />
               <h3 className="text-base font-bold text-white">Delete Library Permanently</h3>
@@ -1329,8 +1344,8 @@ export const SuperAdminHQView: React.FC = () => {
 
       {/* MODAL 4: Edit Library Details */}
       {editingLibrary && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-lg w-full my-6">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 max-w-lg w-full my-auto sm:my-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
               <h3 className="text-base font-black text-white">Edit Library Details</h3>
               <button
@@ -1356,7 +1371,7 @@ export const SuperAdminHQView: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Branch Code</label>
                   <input
@@ -1386,7 +1401,7 @@ export const SuperAdminHQView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Phone</label>
                   <input
@@ -1423,7 +1438,7 @@ export const SuperAdminHQView: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Max Seats</label>
                   <input
@@ -1479,8 +1494,8 @@ export const SuperAdminHQView: React.FC = () => {
 
       {/* MODAL 5: Assign / Change Subscription Plan */}
       {assignModalLib && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 max-w-md w-full space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-black text-white">Assign Subscription Plan</h3>
             <p className="text-xs text-slate-400">
               Library: <strong className="text-white">{assignModalLib.name}</strong>

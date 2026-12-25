@@ -164,6 +164,11 @@ export interface LibrarySettings {
   receiptHeader: string;
   receiptFooter: string;
   autoSendEmailAlerts: boolean;
+  // Per-library Student Fees GST configuration
+  studentGstEnabled?: boolean;
+  studentGstRate?: number;
+  studentGstInclusive?: boolean;
+  studentGstNumber?: string;
 }
 
 export type ActivityAction =
@@ -198,7 +203,12 @@ export type ActivityAction =
   | 'SUBSCRIPTION_RENEWED'
   | 'SUBSCRIPTION_UPGRADED'
   | 'SUBSCRIPTION_CANCELLED'
-  | 'SUBSCRIPTION_PAYMENT_RECORDED';
+  | 'SUBSCRIPTION_PAYMENT_RECORDED'
+  | 'TRIAL_EXTENDED'
+  | 'SPECIAL_DISCOUNT_SET'
+  | 'OFFER_CREATED'
+  | 'OFFER_UPDATED'
+  | 'OFFER_DELETED';
 
 export interface ActivityLog {
   id: string;
@@ -220,7 +230,8 @@ export interface ActivityLog {
     | 'LIBRARY'
     | 'SUBSCRIPTION'
     | 'PLAN'
-    | 'PAYMENT';
+    | 'PAYMENT'
+    | 'OFFER';
   entityId: string;
   description: string;
   timestamp: string;
@@ -242,8 +253,9 @@ export interface DashboardMetrics {
 
 export type LibraryStatus = 'active' | 'suspended' | 'pending';
 export type LibraryPlan = 'starter' | 'pro' | 'enterprise';
-export type SubscriptionStatus = 'pending' | 'active' | 'expired' | 'cancelled';
+export type SubscriptionStatus = 'trial' | 'pending' | 'active' | 'expired' | 'cancelled';
 export type BillingCycle = 'monthly' | 'quarterly' | 'half_yearly' | 'yearly' | 'custom';
+export type DiscountType = 'none' | 'percentage' | 'fixed';
 
 export interface AccessRestrictions {
   allowReadOnly: boolean;
@@ -272,6 +284,21 @@ export interface SubscriptionPlan {
   updatedAt: string;
 }
 
+export interface SubscriptionOffer {
+  id: string;
+  title: string;
+  couponCode: string;
+  discountType: 'percentage' | 'fixed';
+  discountValue: number;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  applicablePlanIds: string[]; // ['all'] or specific plan IDs
+  description?: string;
+  status: 'active' | 'inactive';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LibrarySubscription {
   id: string;
   libraryId: string;
@@ -285,6 +312,16 @@ export interface LibrarySubscription {
   paymentStatus: 'paid' | 'pending' | 'overdue' | 'cancelled';
   startDate: string; // YYYY-MM-DD
   expiryDate: string; // YYYY-MM-DD
+  // Free Trial tracking
+  isTrial?: boolean;
+  trialDays?: number;
+  trialStartDate?: string;
+  trialEndDate?: string;
+  trialExtendedDays?: number;
+  // Library-specific special discount set by Super Admin
+  specialDiscountType?: DiscountType;
+  specialDiscountValue?: number;
+  specialDiscountNote?: string;
   autoRenew: boolean;
   cancelledAt?: string;
   cancelReason?: string;
@@ -305,7 +342,21 @@ export interface SubscriptionPayment {
   ownerEmail: string;
   planId: string;
   planName: string;
-  amount: number;
+  amount: number; // Final payable amount (backward compatible)
+  // Detailed GST & Discount invoice breakdown
+  basePrice?: number;
+  discountType?: DiscountType;
+  discountValue?: number;
+  discountAmount?: number;
+  couponCode?: string;
+  offerId?: string;
+  offerName?: string;
+  taxableAmount?: number;
+  gstEnabled?: boolean;
+  gstRate?: number;
+  gstInclusive?: boolean;
+  gstAmount?: number;
+  finalAmount?: number;
   currency: string;
   currencySymbol: string;
   paymentMethod: PaymentMethod;
@@ -326,6 +377,11 @@ export interface PlatformSaaSConfig {
   id: string;
   defaultExpiredRestrictions: AccessRestrictions;
   expiryReminderDaysBefore: number;
+  defaultFreeTrialDays: number;
+  gstEnabled: boolean;
+  gstRate: number;
+  gstInclusive: boolean;
+  showPriceWithGst: boolean;
   allowSelfServeActivation: boolean;
   supportEmail: string;
   supportPhone: string;
@@ -354,6 +410,11 @@ export interface LibraryTenant {
   subscriptionStatus?: SubscriptionStatus;
   subscriptionStartDate?: string;
   subscriptionExpiryDate?: string;
+  isTrial?: boolean;
+  trialDays?: number;
+  trialEndDate?: string;
+  specialDiscountType?: DiscountType;
+  specialDiscountValue?: number;
   maxSeats: number;
   maxBooks: number;
   maxStaff?: number;
@@ -371,10 +432,15 @@ export interface SuperAdminStats {
   activeLibraries: number;
   suspendedLibraries: number;
   pendingLibraries: number;
+  freeTrialLibraries: number;
+  activeSubscriptions: number;
   expiredSubscriptions: number;
+  upcomingRenewalsCount: number;
   totalSubscribers: number;
   monthlySubscriptionRevenue: number;
   totalSubscriptionRevenue: number;
+  totalDiscountGiven: number;
+  totalGstCollected: number;
   totalBooksAcrossTenants: number;
   totalStudentsAcrossTenants: number;
   totalSeatsAcrossTenants: number;

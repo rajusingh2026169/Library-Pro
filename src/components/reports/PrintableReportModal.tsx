@@ -103,8 +103,8 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
             <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shrink-0 shadow-md shadow-indigo-500/30">
               <Printer className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-lg font-bold text-white flex flex-wrap items-center gap-2">
                 {isHindi ? 'प्रिंट करने योग्य PDF रिपोर्ट जेनरेटर' : 'Printable PDF Report Generator'}
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">
                   Native Browser Print
@@ -210,22 +210,22 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
         {/* ============================================================== */}
         {/* PRINTABLE REPORT DOCUMENT CONTAINER (Visible on Screen & Print) */}
         {/* ============================================================== */}
-        <div id="printable-report-area" className="p-6 sm:p-10 bg-white text-slate-900 text-xs font-sans">
+        <div id="printable-report-area" className="p-4 sm:p-10 bg-white text-slate-900 text-xs font-sans">
           {/* Institutional Letterhead Header */}
           <div className="border-b-2 border-slate-900 pb-4 mb-5">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="flex items-start gap-3.5">
-                <div className="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center font-black text-xl shrink-0 print:border print:border-slate-800">
-                  <Building2 className="w-6 h-6" />
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center font-black text-xl shrink-0 print:border print:border-slate-800">
+                  <Building2 className="w-5 h-5 sm:w-6 sm:h-6" />
                 </div>
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight uppercase leading-tight">
+                <div className="min-w-0">
+                  <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight uppercase leading-tight break-words">
                     {settings.institutionName || 'CENTRAL HIGHER EDUCATION & ACADEMIC INSTITUTION'}
                   </h1>
-                  <h2 className="text-sm font-bold text-indigo-800 tracking-wide mt-0.5">
+                  <h2 className="text-xs sm:text-sm font-bold text-indigo-800 tracking-wide mt-0.5">
                     {settings.libraryName || 'CENTRAL LIBRARY & LEARNING RESOURCE CENTER'}
                   </h2>
-                  <p className="text-[11px] text-slate-500 mt-1">
+                  <p className="text-[11px] text-slate-500 mt-1 break-words">
                     {settings.address || 'Knowledge Campus, University Road'} • {settings.email} • {settings.phone}
                     {settings.branchCode && ` • Branch: ${settings.branchCode}`}
                   </p>
@@ -233,7 +233,7 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
               </div>
 
               {/* Document Metadata Box */}
-              <div className="text-right border-l-2 sm:border-l-0 sm:pl-0 pl-3 border-indigo-600 shrink-0">
+              <div className="sm:text-right border-l-2 sm:border-l-0 sm:pl-0 pl-3 border-indigo-600 shrink-0">
                 <span className="inline-block text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-slate-900 text-white rounded mb-1">
                   OFFICIAL AUDIT REPORT
                 </span>
@@ -451,7 +451,7 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
           {/* ============================================================== */}
           {/* DATA TABLE (Crisp high-contrast print typography) */}
           {/* ============================================================== */}
-          <div className="border border-slate-300 rounded-xl overflow-hidden mb-6">
+          <div className="border border-slate-300 rounded-xl overflow-x-auto print:overflow-visible mb-6">
             {/* 1. Circulation Report Table */}
             {reportType === 'circulation' && (
               <table className="w-full text-left text-[11px] border-collapse">
@@ -862,7 +862,7 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
 
           {/* Institutional Signatures & Verification Seal Block */}
           {includeSignatures && (
-            <div className="grid grid-cols-3 gap-6 pt-6 border-t-2 border-slate-900 mt-10 print:break-inside-avoid">
+            <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 pt-6 border-t-2 border-slate-900 mt-10 print:break-inside-avoid">
               <div className="text-center">
                 <div className="h-14 border-b border-dashed border-slate-400 mb-2"></div>
                 <p className="font-bold text-slate-900 text-xs">{currentUser.displayName}</p>
@@ -905,13 +905,13 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
         </div>
 
         {/* Modal Bottom Action Bar (Hidden in Print) */}
-        <div className="no-print bg-slate-100 p-4 border-t border-slate-200 flex items-center justify-between">
+        <div className="no-print bg-slate-100 p-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs text-slate-500">
             {isHindi
               ? 'टिप: प्रिंटर डायलॉग में "Save as PDF" चुनकर रिपोर्ट को कंप्यूटर में सुरक्षित करें।'
               : 'Tip: Select "Save as PDF" in your print dialog to download this report as a PDF file.'}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-end gap-2 shrink-0">
             <button
               onClick={onClose}
               className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-xl transition cursor-pointer"

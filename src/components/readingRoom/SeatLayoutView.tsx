@@ -396,14 +396,14 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
           </select>
 
           {/* Search seat or student */}
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={seatSearch}
               onChange={(e) => setSeatSearch(e.target.value)}
               placeholder={isHindi ? 'सीट नं. या छात्र खोजें...' : 'Search seat or student...'}
-              className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-44"
+              className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-44"
             />
           </div>
         </div>
@@ -428,10 +428,10 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
       </div>
 
       {/* Interactive Seat Grid */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
+      <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4 border-b border-slate-100 pb-3">
           <div>
-            <h3 className="font-extrabold text-base text-slate-900 tracking-tight">
+            <h3 className="font-extrabold text-sm sm:text-base text-slate-900 tracking-tight">
               Floor Plan & Desk Allocation Layout ({filteredSeats.length} / {totalSeats} Desks)
             </h3>
             <p className="text-xs text-slate-500">
@@ -440,7 +440,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
           </div>
 
           {/* Visual Legend */}
-          <div className="hidden sm:flex items-center gap-4 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-semibold shrink-0">
             <span className="flex items-center gap-1.5 text-emerald-700">
               <span className="w-3 h-3 rounded-md bg-emerald-500 inline-block" />
               Available
@@ -541,8 +541,8 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
 
       {/* Seat Details / Action Modal */}
       {selectedSeat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 animate-scale-in">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 animate-scale-in my-auto max-h-[90vh] flex flex-col">
             {/* Header */}
             <div
               className={`p-5 text-white flex items-center justify-between ${
@@ -573,7 +573,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
             </div>
 
             {/* Content */}
-            <div className="p-6 space-y-4">
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
               {/* If Occupied */}
               {selectedSeat.status === 'occupied' && occupant ? (
                 <div className="space-y-4">
@@ -599,7 +599,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
                     <div>
                       <span className="text-slate-500 block">Plan:</span>
                       <span className="font-bold text-slate-900">{occupant.planName}</span>
@@ -630,7 +630,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                   </div>
 
                   {/* Quick actions for student */}
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                     <button
                       onClick={() => {
                         onOpenStudentIdCard(occupant);
@@ -783,8 +783,8 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
 
       {/* Add New Desk Modal */}
       {isAddSeatOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-slate-200 animate-scale-in">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-slate-200 animate-scale-in my-auto max-h-[90vh] overflow-y-auto">
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
               <h4 className="font-extrabold text-sm">Add New Study Desk</h4>
               <button onClick={() => setIsAddSeatOpen(false)} className="text-slate-400 hover:text-white">
@@ -849,8 +849,8 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
 
       {/* Adjust Total Reading Room Seats Modal */}
       {isAdjustSeatsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 animate-scale-in">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 animate-scale-in my-auto max-h-[90vh] overflow-y-auto">
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-indigo-400" />
@@ -886,11 +886,11 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                 <label className="block font-bold text-slate-700 mb-1.5">
                   {isHindi ? 'नई कुल सीट संख्या (Total Seats) *' : 'New Total Seat Count *'}
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   <button
                     type="button"
                     onClick={() => setTargetSeatCount((prev) => Math.max(occupiedCount || 1, prev - 10))}
-                    className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"
+                    className="px-2 sm:px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer shrink-0"
                     title="Decrease by 10"
                   >
                     -10
@@ -898,7 +898,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setTargetSeatCount((prev) => Math.max(occupiedCount || 1, prev - 1))}
-                    className="p-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                    className="p-1.5 sm:p-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0"
                     title="Decrease by 1"
                   >
                     <Minus className="w-4 h-4" />
@@ -910,12 +910,12 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                     required
                     value={targetSeatCount}
                     onChange={(e) => setTargetSeatCount(Number(e.target.value))}
-                    className="flex-1 text-center px-3 py-2 rounded-xl border border-slate-300 text-base font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="flex-1 min-w-0 text-center px-2 sm:px-3 py-2 rounded-xl border border-slate-300 text-base font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <button
                     type="button"
                     onClick={() => setTargetSeatCount((prev) => Math.min(2000, prev + 1))}
-                    className="p-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                    className="p-1.5 sm:p-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0"
                     title="Increase by 1"
                   >
                     <Plus className="w-4 h-4" />
@@ -923,7 +923,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setTargetSeatCount((prev) => Math.min(2000, prev + 10))}
-                    className="px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"
+                    className="px-2 sm:px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer shrink-0"
                     title="Increase by 10"
                   >
                     +10
@@ -949,7 +949,7 @@ export const SeatLayoutView: React.FC<SeatLayoutViewProps> = ({
               </div>
 
               {targetSeatCount > totalSeats && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Floor for New Seats</label>
                     <select

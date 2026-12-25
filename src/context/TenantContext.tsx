@@ -25,6 +25,7 @@ import {
   LibraryPlan,
   SuperAdminStats,
   SubscriptionPlan,
+  SubscriptionOffer,
   LibrarySubscription,
   SubscriptionPayment,
   SubscriptionStatus,
@@ -32,7 +33,9 @@ import {
   PlatformSaaSConfig,
   ActivityLog,
   PaymentMethod,
+  DiscountType,
 } from '../types';
+import { calculatePricingBreakdown } from '../lib/pricing';
 
 export interface RegisterLibraryPayload {
   name: string;
@@ -45,6 +48,7 @@ export interface RegisterLibraryPayload {
   plan: LibraryPlan;
   subscriptionPlanId?: string;
   status?: LibraryStatus;
+  startAsTrial?: boolean;
   address?: string;
   city?: string;
   state?: string;
@@ -55,6 +59,9 @@ export interface TenantAccessState {
   subscriptionStatus: SubscriptionStatus;
   isSuspended: boolean;
   isPending: boolean;
+  isTrial: boolean;
+  isTrialExpired: boolean;
+  trialDaysRemaining: number | null;
   isExpired: boolean;
   isCancelled: boolean;
   isRestricted: boolean;
@@ -82,6 +89,7 @@ export interface LibraryInspectSummary {
 interface TenantContextType {
   libraries: LibraryTenant[];
   subscriptionPlans: SubscriptionPlan[];
+  subscriptionOffers: SubscriptionOffer[];
   subscriptions: LibrarySubscription[];
   subscriptionPayments: SubscriptionPayment[];
   platformLogs: ActivityLog[];
@@ -116,8 +124,16 @@ interface TenantContextType {
     plan: Omit<SubscriptionPlan, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
   ) => Promise<{ success: boolean; error?: string }>;
   toggleSubscriptionPlanStatus: (planId: string) => Promise<void>;
+  resetDefaultPlansToStandardPricing: () => Promise<{ success: boolean; error?: string }>;
 
-  // Subscription Lifecycle
+  // Global SaaS Offers & Discount Coupons CRUD
+  saveSubscriptionOffer: (
+    offer: Omit<SubscriptionOffer, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => Promise<{ success: boolean; error?: string }>;
+  toggleSubscriptionOfferStatus: (offerId: string) => Promise<void>;
+  deleteSubscriptionOffer: (offerId: string) => Promise<void>;
+
+  // Subscription Lifecycle, Trial & Library-Specific Discounts
   assignOrChangeSubscription: (params: {
     libraryId: string;
     planId: string;
@@ -136,6 +152,17 @@ interface TenantContextType {
     subscriptionId: string,
     restrictions: AccessRestrictions
   ) => Promise<void>;
+  extendLibraryTrial: (
+    libraryId: string,
+    extraDays: number,
+    note?: string
+  ) => Promise<{ success: boolean; newExpiry?: string; error?: string }>;
+  setLibrarySpecialDiscount: (
+    libraryId: string,
+    discountType: DiscountType,
+    discountValue: number,
+    note?: string
+  ) => Promise<{ success: boolean; error?: string }>;
 
   // Subscription Payments & Invoices
   recordSubscriptionPayment: (params: {
@@ -143,6 +170,18 @@ interface TenantContextType {
     subscriptionId?: string;
     planId: string;
     amount: number;
+    basePrice?: number;
+    discountType?: DiscountType;
+    discountValue?: number;
+    discountAmount?: number;
+    couponCode?: string;
+    offerId?: string;
+    offerName?: string;
+    taxableAmount?: number;
+    gstEnabled?: boolean;
+    gstRate?: number;
+    gstInclusive?: boolean;
+    gstAmount?: number;
     paymentMethod: PaymentMethod;
     paymentStatus: SubscriptionPayment['paymentStatus'];
     paymentDate: string;
@@ -186,6 +225,11 @@ const DEFAULT_PLATFORM_CONFIG: PlatformSaaSConfig = {
   id: 'saas_config',
   defaultExpiredRestrictions: DEFAULT_RESTRICTIONS,
   expiryReminderDaysBefore: 7,
+  defaultFreeTrialDays: 15,
+  gstEnabled: false,
+  gstRate: 18,
+  gstInclusive: false,
+  showPriceWithGst: true,
   allowSelfServeActivation: true,
   supportEmail: 'admin@librarypro.com',
   supportPhone: '+91 98000 00000',
@@ -198,9 +242,9 @@ const DEFAULT_PLATFORM_CONFIG: PlatformSaaSConfig = {
 const DEFAULT_SAAS_PLANS: SubscriptionPlan[] = [
   {
     id: 'saas_plan_monthly',
-    name: 'Monthly Plan',
+    name: 'Monthly',
     billingCycle: 'monthly',
-    price: 499,
+    price: 249,
     durationDays: 30,
     features: [
       '105+ Reading Room Desks',
@@ -215,15 +259,15 @@ const DEFAULT_SAAS_PLANS: SubscriptionPlan[] = [
     maxBooks: 5000,
     tierKey: 'starter',
     status: 'active',
-    description: 'Flexible monthly SaaS license for growing libraries and study halls.',
+    description: 'Flexible monthly SaaS license for libraries and study halls (₹249).',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
   {
     id: 'saas_plan_quarterly',
-    name: 'Quarterly Plan',
+    name: '3 Months',
     billingCycle: 'quarterly',
-    price: 1299,
+    price: 499,
     durationDays: 90,
     features: [
       '120+ Reading Room Desks',
@@ -238,15 +282,15 @@ const DEFAULT_SAAS_PLANS: SubscriptionPlan[] = [
     maxBooks: 20000,
     tierKey: 'pro',
     status: 'active',
-    description: '3-month value plan ideal for multi-shift study centers.',
+    description: '3-month value plan ideal for multi-shift study centers (₹499).',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
   {
     id: 'saas_plan_half_yearly',
-    name: 'Half-Yearly Plan',
+    name: '6 Months',
     billingCycle: 'half_yearly',
-    price: 2399,
+    price: 699,
     durationDays: 180,
     features: [
       '150+ Reading Room Desks',
@@ -261,15 +305,15 @@ const DEFAULT_SAAS_PLANS: SubscriptionPlan[] = [
     maxBooks: 35000,
     tierKey: 'pro',
     status: 'active',
-    description: '6-month plan with discounted per-month SaaS billing.',
+    description: '6-month plan with strong savings for growing libraries (₹699).',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
   {
     id: 'saas_plan_yearly',
-    name: 'Yearly Plan',
+    name: 'Annual',
     billingCycle: 'yearly',
-    price: 4499,
+    price: 999,
     durationDays: 365,
     features: [
       'Unlimited / 150+ Reading Room Desks',
@@ -284,7 +328,7 @@ const DEFAULT_SAAS_PLANS: SubscriptionPlan[] = [
     maxBooks: 50000,
     tierKey: 'enterprise',
     status: 'active',
-    description: 'Best annual savings for large campuses and multi-floor reading halls.',
+    description: 'Best annual savings for campuses and multi-floor reading halls (₹999).',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -309,6 +353,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const { user } = useAuth();
   const [libraries, setLibraries] = useState<LibraryTenant[]>([]);
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>(DEFAULT_SAAS_PLANS);
+  const [subscriptionOffers, setSubscriptionOffers] = useState<SubscriptionOffer[]>([]);
   const [subscriptions, setSubscriptions] = useState<LibrarySubscription[]>([]);
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPayment[]>([]);
   const [platformLogs, setPlatformLogs] = useState<ActivityLog[]>([]);
@@ -373,7 +418,24 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       doc(firestore, 'platform_settings', 'saas_config'),
       (snap) => {
         if (snap.exists()) {
-          setPlatformConfig({ ...(snap.data() as PlatformSaaSConfig), id: snap.id });
+          const data = snap.data() as Partial<PlatformSaaSConfig>;
+          setPlatformConfig({
+            ...DEFAULT_PLATFORM_CONFIG,
+            ...data,
+            id: snap.id,
+            defaultFreeTrialDays:
+              typeof data.defaultFreeTrialDays === 'number' && data.defaultFreeTrialDays > 0
+                ? data.defaultFreeTrialDays
+                : DEFAULT_PLATFORM_CONFIG.defaultFreeTrialDays,
+            gstEnabled: Boolean(data.gstEnabled),
+            gstRate:
+              typeof data.gstRate === 'number' ? data.gstRate : DEFAULT_PLATFORM_CONFIG.gstRate,
+            gstInclusive: Boolean(data.gstInclusive),
+            showPriceWithGst:
+              typeof data.showPriceWithGst === 'boolean'
+                ? data.showPriceWithGst
+                : DEFAULT_PLATFORM_CONFIG.showPriceWithGst,
+          });
         }
       },
       (err) => {
@@ -381,9 +443,28 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       }
     );
 
+    const offersSource = isSuperAdmin
+      ? collection(firestore, 'subscriptionOffers')
+      : query(collection(firestore, 'subscriptionOffers'), where('status', '==', 'active'));
+
+    const unsubOffers = onSnapshot(
+      offersSource,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...(d.data() as SubscriptionOffer), id: d.id }));
+        list.sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+        setSubscriptionOffers(list);
+      },
+      (err) => {
+        console.warn('subscriptionOffers listener info:', err?.code || err?.message);
+      }
+    );
+
     return () => {
       unsubPlans();
       unsubConfig();
+      unsubOffers();
     };
   }, [user, isSuperAdmin]);
 
@@ -852,14 +933,22 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     );
   }, [subscriptions, currentLibraryId, currentLibrary]);
 
-  // Evaluate tenant access control & configured restrictions
+  // Evaluate tenant access control & configured restrictions (including 15-day Free Trial)
   const tenantAccess = useMemo<TenantAccessState>(() => {
     const accountStatus: LibraryStatus = currentLibrary?.status || 'active';
     const rawExpiry =
-      currentSubscription?.expiryDate || currentLibrary?.subscriptionExpiryDate || '';
+      currentSubscription?.trialEndDate &&
+      (currentSubscription?.status === 'trial' || currentSubscription?.isTrial)
+        ? currentSubscription.expiryDate || currentSubscription.trialEndDate
+        : currentSubscription?.expiryDate || currentLibrary?.subscriptionExpiryDate || '';
     const daysRemaining = daysDiffFromToday(rawExpiry);
     const rawSubStatus: SubscriptionStatus =
       currentSubscription?.status || currentLibrary?.subscriptionStatus || 'active';
+    const isTrialFlag = Boolean(
+      rawSubStatus === 'trial' ||
+        currentSubscription?.isTrial ||
+        currentLibrary?.isTrial
+    );
 
     const effectiveSubStatus: SubscriptionStatus =
       rawSubStatus === 'cancelled'
@@ -868,7 +957,13 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         ? 'pending'
         : rawSubStatus === 'expired' || (daysRemaining !== null && daysRemaining < 0)
         ? 'expired'
+        : rawSubStatus === 'trial'
+        ? 'trial'
         : 'active';
+
+    const isTrial = effectiveSubStatus === 'trial' || (isTrialFlag && effectiveSubStatus === 'expired');
+    const isTrialExpired = isTrialFlag && effectiveSubStatus === 'expired';
+    const trialDaysRemaining = isTrial ? daysRemaining : null;
 
     const isSuspended = accountStatus === 'suspended';
     const isPending = accountStatus === 'pending' || effectiveSubStatus === 'pending';
@@ -898,6 +993,9 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       restrictionMessage =
         currentSubscription?.cancelReason ||
         'Your SaaS subscription has been cancelled. Renew or contact platform support to restore full operations.';
+    } else if (isTrialExpired) {
+      restrictionTitle = 'Free Trial Expired (निःशुल्क ट्रायल समाप्त)';
+      restrictionMessage = `Your ${currentSubscription?.trialDays || platformConfig.defaultFreeTrialDays || 15}-day free trial expired on ${rawExpiry}. Choose a subscription plan (starting ₹249/mo) to continue uninterrupted operations.`;
     } else if (isExpired) {
       restrictionTitle = 'Subscription Expired';
       restrictionMessage = `Your subscription expired on ${rawExpiry}. Configured access restrictions are active until renewed.`;
@@ -928,6 +1026,9 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       subscriptionStatus: effectiveSubStatus,
       isSuspended,
       isPending,
+      isTrial,
+      isTrialExpired,
+      trialDaysRemaining,
       isExpired,
       isCancelled,
       isRestricted,
@@ -1032,10 +1133,15 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         tierKey === 'enterprise' ? 150 : tierKey === 'pro' ? 120 : 105;
 
       const todayYmd = new Date().toISOString().split('T')[0];
-      const expiryYmd = addDaysToYmd(todayYmd, selectedPlan.durationDays || 30);
+      const defaultTrialDays = Math.max(1, Number(platformConfig.defaultFreeTrialDays) || 15);
+      const startAsTrial = payload.startAsTrial !== false;
+      const expiryYmd = startAsTrial
+        ? addDaysToYmd(todayYmd, defaultTrialDays)
+        : addDaysToYmd(todayYmd, selectedPlan.durationDays || 30);
       const subscriptionId = `sub_${libraryId}`;
       const accountStatus: LibraryStatus = payload.status || 'active';
-      const subStatus: SubscriptionStatus = accountStatus === 'pending' ? 'pending' : 'active';
+      const subStatus: SubscriptionStatus =
+        accountStatus === 'pending' ? 'pending' : startAsTrial ? 'trial' : 'active';
       const nowIso = new Date().toISOString();
 
       const newLib: LibraryTenant = {
@@ -1057,6 +1163,9 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         subscriptionStatus: subStatus,
         subscriptionStartDate: todayYmd,
         subscriptionExpiryDate: expiryYmd,
+        isTrial: startAsTrial,
+        trialDays: startAsTrial ? defaultTrialDays : 0,
+        trialEndDate: startAsTrial ? expiryYmd : undefined,
         maxSeats: Math.max(selectedPlan.maxSeats || 1000, 1000),
         maxBooks: selectedPlan.maxBooks || 20000,
         maxStaff: selectedPlan.maxStaff || 10,
@@ -1084,7 +1193,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         merge: true,
       });
 
-      // 3. Create subscription record
+      // 3. Create subscription record (defaults to 15-day Free Trial)
       const newSub: LibrarySubscription = {
         id: subscriptionId,
         libraryId,
@@ -1098,6 +1207,11 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         paymentStatus: 'pending',
         startDate: todayYmd,
         expiryDate: expiryYmd,
+        isTrial: startAsTrial,
+        trialDays: startAsTrial ? defaultTrialDays : 0,
+        trialStartDate: startAsTrial ? todayYmd : undefined,
+        trialEndDate: startAsTrial ? expiryYmd : undefined,
+        trialExtendedDays: 0,
         autoRenew: true,
         restrictions: platformConfig.defaultExpiredRestrictions || DEFAULT_RESTRICTIONS,
         createdAt: nowIso,
@@ -1303,6 +1417,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       'rr_students',
       'rr_seats',
       'rr_plans',
+      'rr_offers',
       'rr_payments',
       'rr_attendance',
       'subscriptions',
@@ -1453,6 +1568,92 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       'PLAN',
       planId,
       `Marked plan "${plan.name}" as ${nextStatus}`
+    );
+  };
+
+  const resetDefaultPlansToStandardPricing = async () => {
+    try {
+      const batch = writeBatch(firestore);
+      const nowIso = new Date().toISOString();
+      for (const plan of DEFAULT_SAAS_PLANS) {
+        batch.set(
+          doc(firestore, 'subscriptionPlans', plan.id),
+          sanitizeForFirestore({ ...plan, updatedAt: nowIso }),
+          { merge: true }
+        );
+      }
+      await batch.commit();
+      await logPlatformAction(
+        'PLAN_UPDATED',
+        'PLAN',
+        'default_plans',
+        'Applied standard SaaS plan pricing: ₹249 / ₹499 / ₹699 / ₹999'
+      );
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to apply default plan prices' };
+    }
+  };
+
+  // Global SaaS Offers & Discount Coupons CRUD
+  const saveSubscriptionOffer = async (
+    offerInput: Omit<SubscriptionOffer, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => {
+    try {
+      const isEdit = Boolean(offerInput.id);
+      const offerId = offerInput.id || `saas_offer_${Date.now()}`;
+      const existing = subscriptionOffers.find((o) => o.id === offerId);
+      const nowIso = new Date().toISOString();
+      const offerDoc: SubscriptionOffer = {
+        ...offerInput,
+        id: offerId,
+        couponCode: (offerInput.couponCode || '').trim().toUpperCase(),
+        title: offerInput.title.trim(),
+        discountValue: Math.max(0, Number(offerInput.discountValue) || 0),
+        applicablePlanIds:
+          offerInput.applicablePlanIds && offerInput.applicablePlanIds.length > 0
+            ? offerInput.applicablePlanIds
+            : ['all'],
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      await setDoc(doc(firestore, 'subscriptionOffers', offerId), sanitizeForFirestore(offerDoc));
+      await logPlatformAction(
+        isEdit ? 'OFFER_UPDATED' : 'OFFER_CREATED',
+        'OFFER',
+        offerId,
+        `${isEdit ? 'Updated' : 'Created'} SaaS offer "${offerDoc.title}" (${offerDoc.couponCode || 'No Code'})`
+      );
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to save offer' };
+    }
+  };
+
+  const toggleSubscriptionOfferStatus = async (offerId: string) => {
+    const offer = subscriptionOffers.find((o) => o.id === offerId);
+    if (!offer) return;
+    const nextStatus = offer.status === 'active' ? 'inactive' : 'active';
+    await updateDoc(doc(firestore, 'subscriptionOffers', offerId), {
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    });
+    await logPlatformAction(
+      'OFFER_UPDATED',
+      'OFFER',
+      offerId,
+      `Marked offer "${offer.title}" as ${nextStatus}`
+    );
+  };
+
+  const deleteSubscriptionOffer = async (offerId: string) => {
+    const offer = subscriptionOffers.find((o) => o.id === offerId);
+    await deleteDoc(doc(firestore, 'subscriptionOffers', offerId));
+    await logPlatformAction(
+      'OFFER_DELETED',
+      'OFFER',
+      offerId,
+      `Deleted SaaS offer "${offer?.title || offerId}"`
     );
   };
 
@@ -1607,11 +1808,125 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     });
   };
 
+  const extendLibraryTrial = async (libraryId: string, extraDays: number, note?: string) => {
+    try {
+      const cleanDays = Math.max(1, Math.floor(Number(extraDays) || 0));
+      const lib = libraries.find((l) => l.id === libraryId);
+      const sub = subscriptions.find((s) => s.libraryId === libraryId);
+      if (!lib || !sub) return { success: false, error: 'Library or subscription not found.' };
+
+      const todayYmd = new Date().toISOString().split('T')[0];
+      const baseYmd = sub.expiryDate && sub.expiryDate > todayYmd ? sub.expiryDate : todayYmd;
+      const newExpiry = addDaysToYmd(baseYmd, cleanDays);
+      const nextExtendedDays = (sub.trialExtendedDays || 0) + cleanDays;
+      const nextTrialDays = (sub.trialDays || platformConfig.defaultFreeTrialDays || 15) + cleanDays;
+      const nowIso = new Date().toISOString();
+
+      await updateDoc(doc(firestore, 'subscriptions', sub.id), {
+        status: 'trial',
+        isTrial: true,
+        trialDays: nextTrialDays,
+        trialEndDate: newExpiry,
+        trialExtendedDays: nextExtendedDays,
+        expiryDate: newExpiry,
+        updatedAt: nowIso,
+      });
+
+      await updateDoc(doc(firestore, 'libraries', lib.id), {
+        subscriptionStatus: 'trial',
+        isTrial: true,
+        trialDays: nextTrialDays,
+        trialEndDate: newExpiry,
+        subscriptionExpiryDate: newExpiry,
+        updatedAt: nowIso,
+      });
+
+      await logPlatformAction(
+        'TRIAL_EXTENDED',
+        'SUBSCRIPTION',
+        sub.id,
+        `Extended free trial for "${lib.name}" by +${cleanDays} days until ${newExpiry}${note ? ` (${note})` : ''}`,
+        lib.id
+      );
+
+      return { success: true, newExpiry };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to extend trial' };
+    }
+  };
+
+  const setLibrarySpecialDiscount = async (
+    libraryId: string,
+    discountType: DiscountType,
+    discountValue: number,
+    note?: string
+  ) => {
+    try {
+      const lib = libraries.find((l) => l.id === libraryId);
+      const sub = subscriptions.find((s) => s.libraryId === libraryId);
+      if (!lib) return { success: false, error: 'Library not found.' };
+      const cleanVal =
+        discountType === 'none'
+          ? 0
+          : discountType === 'percentage'
+          ? Math.min(100, Math.max(0, Number(discountValue) || 0))
+          : Math.max(0, Number(discountValue) || 0);
+      const nowIso = new Date().toISOString();
+
+      if (sub) {
+        await updateDoc(
+          doc(firestore, 'subscriptions', sub.id),
+          sanitizeForFirestore({
+            specialDiscountType: discountType,
+            specialDiscountValue: cleanVal,
+            specialDiscountNote: note?.trim() || '',
+            updatedAt: nowIso,
+          })
+        );
+      }
+
+      await updateDoc(
+        doc(firestore, 'libraries', lib.id),
+        sanitizeForFirestore({
+          specialDiscountType: discountType,
+          specialDiscountValue: cleanVal,
+          updatedAt: nowIso,
+        })
+      );
+
+      await logPlatformAction(
+        'SPECIAL_DISCOUNT_SET',
+        'SUBSCRIPTION',
+        sub?.id || lib.id,
+        discountType === 'none'
+          ? `Removed special discount for "${lib.name}"`
+          : `Set special discount (${discountType === 'percentage' ? `${cleanVal}%` : `₹${cleanVal}`}) for "${lib.name}"${note ? ` — ${note}` : ''}`,
+        lib.id
+      );
+
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to set special discount' };
+    }
+  };
+
   const recordSubscriptionPayment = async (params: {
     libraryId: string;
     subscriptionId?: string;
     planId: string;
     amount: number;
+    basePrice?: number;
+    discountType?: DiscountType;
+    discountValue?: number;
+    discountAmount?: number;
+    couponCode?: string;
+    offerId?: string;
+    offerName?: string;
+    taxableAmount?: number;
+    gstEnabled?: boolean;
+    gstRate?: number;
+    gstInclusive?: boolean;
+    gstAmount?: number;
     paymentMethod: PaymentMethod;
     paymentStatus: SubscriptionPayment['paymentStatus'];
     paymentDate: string;
@@ -1634,6 +1949,20 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       const subId = params.subscriptionId || lib.subscriptionId || `sub_${lib.id}`;
       const nowIso = new Date().toISOString();
 
+      const calc = calculatePricingBreakdown({
+        basePrice: params.basePrice ?? params.amount,
+        discountType: params.discountType || 'none',
+        discountValue: params.discountValue || 0,
+        gstEnabled: params.gstEnabled ?? platformConfig.gstEnabled,
+        gstRate: params.gstRate ?? platformConfig.gstRate,
+        gstInclusive: params.gstInclusive ?? platformConfig.gstInclusive,
+      });
+
+      const finalAmount =
+        typeof params.amount === 'number' && params.amount >= 0 && params.basePrice === undefined
+          ? params.amount
+          : calc.finalAmount;
+
       const paymentDoc: SubscriptionPayment = {
         id: paymentId,
         invoiceNumber,
@@ -1646,7 +1975,20 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         ownerEmail: lib.ownerEmail,
         planId: params.planId,
         planName: plan?.name || lib.planName || 'Subscription Plan',
-        amount: Number(params.amount),
+        amount: finalAmount,
+        basePrice: params.basePrice ?? calc.basePrice,
+        discountType: params.discountType || calc.discountType,
+        discountValue: params.discountValue ?? calc.discountValue,
+        discountAmount: params.discountAmount ?? calc.discountAmount,
+        couponCode: params.couponCode?.trim().toUpperCase() || '',
+        offerId: params.offerId || '',
+        offerName: params.offerName || '',
+        taxableAmount: params.taxableAmount ?? calc.taxableAmount,
+        gstEnabled: params.gstEnabled ?? calc.gstEnabled,
+        gstRate: params.gstRate ?? calc.gstRate,
+        gstInclusive: params.gstInclusive ?? calc.gstInclusive,
+        gstAmount: params.gstAmount ?? calc.gstAmount,
+        finalAmount,
         currency: 'INR',
         currencySymbol: '₹',
         paymentMethod: params.paymentMethod,
@@ -1666,18 +2008,25 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         sanitizeForFirestore(paymentDoc)
       );
 
-      // Update associated subscription paymentStatus & period if paid
+      // Update associated subscription paymentStatus & period if paid (transitions out of free trial to active paid plan)
       const existingSub = subscriptions.find((s) => s.id === subId || s.libraryId === lib.id);
       if (existingSub && params.paymentStatus === 'paid') {
         await updateDoc(doc(firestore, 'subscriptions', existingSub.id), {
           paymentStatus: 'paid',
           status: 'active',
+          isTrial: false,
+          planId: params.planId,
+          planName: plan?.name || existingSub.planName,
+          price: plan?.price ?? existingSub.price,
           startDate: params.periodStart,
           expiryDate: params.periodEnd,
           updatedAt: nowIso,
         });
         await updateDoc(doc(firestore, 'libraries', lib.id), {
           subscriptionStatus: 'active',
+          isTrial: false,
+          planId: params.planId,
+          planName: plan?.name || lib.planName,
           subscriptionStartDate: params.periodStart,
           subscriptionExpiryDate: params.periodEnd,
           updatedAt: nowIso,
@@ -1688,7 +2037,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         'SUBSCRIPTION_PAYMENT_RECORDED',
         'PAYMENT',
         paymentId,
-        `Recorded ${params.paymentStatus} SaaS payment ₹${params.amount} (${invoiceNumber}) for "${lib.name}"`,
+        `Recorded ${params.paymentStatus} SaaS payment ₹${finalAmount} (${invoiceNumber}) for "${lib.name}"`,
         lib.id
       );
 
@@ -1814,22 +2163,50 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
     const todayStr = new Date().toISOString().split('T')[0];
     const currentMonthPrefix = todayStr.slice(0, 7);
+    const reminderDays = platformConfig.expiryReminderDaysBefore || 7;
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() + reminderDays);
+    const cutoffStr = cutoffDate.toISOString().split('T')[0];
 
-    const expiredSubscriptions = libraries.filter((lib) => {
+    let freeTrialLibraries = 0;
+    let activeSubscriptions = 0;
+    let expiredSubscriptions = 0;
+    let upcomingRenewalsCount = 0;
+
+    libraries.forEach((lib) => {
       const sub = subscriptions.find((s) => s.libraryId === lib.id);
-      const status = sub?.status || lib.subscriptionStatus;
-      const expiry = sub?.expiryDate || lib.subscriptionExpiryDate;
-      return status === 'expired' || (expiry ? expiry < todayStr && status !== 'cancelled' : false);
-    }).length;
+      const status = sub?.status || lib.subscriptionStatus || 'active';
+      const expiry = sub?.expiryDate || lib.subscriptionExpiryDate || '';
+      const isExp =
+        status === 'expired' || (expiry ? expiry < todayStr && status !== 'cancelled' : false);
+      if (isExp) {
+        expiredSubscriptions += 1;
+      } else if (status === 'trial') {
+        freeTrialLibraries += 1;
+      } else if (status === 'active') {
+        activeSubscriptions += 1;
+      }
+      if (!isExp && status !== 'cancelled' && expiry && expiry >= todayStr && expiry <= cutoffStr) {
+        upcomingRenewalsCount += 1;
+      }
+    });
 
-    const totalSubscribers = subscriptions.filter((s) => s.status === 'active').length;
+    const totalSubscribers = activeSubscriptions;
 
     const paidSubPayments = subscriptionPayments.filter((p) => p.paymentStatus === 'paid');
     const monthlySubscriptionRevenue = paidSubPayments
       .filter((p) => (p.paymentDate || '').startsWith(currentMonthPrefix))
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      .reduce((sum, p) => sum + (Number(p.finalAmount ?? p.amount) || 0), 0);
     const totalSubscriptionRevenue = paidSubPayments.reduce(
-      (sum, p) => sum + (Number(p.amount) || 0),
+      (sum, p) => sum + (Number(p.finalAmount ?? p.amount) || 0),
+      0
+    );
+    const totalDiscountGiven = paidSubPayments.reduce(
+      (sum, p) => sum + (Number(p.discountAmount) || 0),
+      0
+    );
+    const totalGstCollected = paidSubPayments.reduce(
+      (sum, p) => sum + (Number(p.gstAmount) || 0),
       0
     );
 
@@ -1843,22 +2220,28 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       activeLibraries: active,
       suspendedLibraries: suspended,
       pendingLibraries: pending,
+      freeTrialLibraries,
+      activeSubscriptions,
       expiredSubscriptions,
+      upcomingRenewalsCount,
       totalSubscribers,
       monthlySubscriptionRevenue,
       totalSubscriptionRevenue,
+      totalDiscountGiven,
+      totalGstCollected,
       totalBooksAcrossTenants: globalCounts.books,
       totalStudentsAcrossTenants: globalCounts.students,
       totalSeatsAcrossTenants: provisionedSeats,
       totalRevenueAcrossTenants: globalCounts.revenue,
     };
-  }, [libraries, subscriptions, subscriptionPayments, globalCounts]);
+  }, [libraries, subscriptions, subscriptionPayments, globalCounts, platformConfig.expiryReminderDaysBefore]);
 
   return (
     <TenantContext.Provider
       value={{
         libraries,
         subscriptionPlans,
+        subscriptionOffers,
         subscriptions,
         subscriptionPayments,
         platformLogs,
@@ -1883,10 +2266,16 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         returnToSuperAdminHQ,
         saveSubscriptionPlan,
         toggleSubscriptionPlanStatus,
+        resetDefaultPlansToStandardPricing,
+        saveSubscriptionOffer,
+        toggleSubscriptionOfferStatus,
+        deleteSubscriptionOffer,
         assignOrChangeSubscription,
         renewSubscription,
         cancelSubscription,
         updateSubscriptionRestrictions,
+        extendLibraryTrial,
+        setLibrarySpecialDiscount,
         recordSubscriptionPayment,
         updateSubscriptionPaymentStatus,
         updatePlatformConfig,

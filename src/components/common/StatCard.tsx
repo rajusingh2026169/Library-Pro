@@ -25,18 +25,22 @@ export const StatCard: React.FC<StatCardProps> = ({
   return (
     <div
       onClick={onClick}
-      className={`bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between ${
+      className={`min-w-0 bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between ${
         onClick ? 'cursor-pointer hover:border-indigo-300' : ''
       }`}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase">{title}</span>
-        <div className={`p-2.5 rounded-xl ${iconBgColor} shrink-0`}>{icon}</div>
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[11px] sm:text-xs font-semibold tracking-wider text-slate-500 uppercase leading-snug min-w-0">
+          {title}
+        </span>
+        <div className={`p-2 sm:p-2.5 rounded-xl ${iconBgColor} shrink-0`}>{icon}</div>
       </div>
 
-      <div className="mt-3">
-        <h4 className="text-2xl font-extrabold text-slate-900 tracking-tight">{value}</h4>
-        {subtitle && <p className="text-xs text-slate-500 mt-1">{subtitle}</p>}
+      <div className="mt-3 min-w-0">
+        <h4 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight break-words">
+          {value}
+        </h4>
+        {subtitle && <p className="text-[11px] sm:text-xs text-slate-500 mt-1 break-words">{subtitle}</p>}
       </div>
 
       {trend && (

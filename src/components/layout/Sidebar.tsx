@@ -19,6 +19,8 @@ import {
   Clock,
   CreditCard,
   Crown,
+  Tag,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -33,6 +35,7 @@ export type NavigationTab =
   | 'attendance'
   | 'fines'
   | 'payments'
+  | 'student_fees'
   | 'circulation'
   | 'reservations'
   | 'users'
@@ -124,6 +127,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: null,
     },
     {
+      id: 'student_fees' as NavigationTab,
+      label: isHindi ? 'फीस व ऑफर प्रबंधन (Pricing)' : 'Student Fees & Offers',
+      subtitle: isHindi ? 'प्लान, डिस्काउंट व GST' : 'Plans, Offers & GST',
+      icon: Tag,
+      badge: null,
+      requiresPermission: 'OWNER' as const,
+    },
+    {
       id: 'circulation' as NavigationTab,
       label: isHindi ? 'किताब देना / लेना (Issue/Return)' : 'Issue / Return',
       subtitle: isHindi ? 'किताब जारी या जमा करें' : 'Circulation Desk',
@@ -192,12 +203,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Sidebar container */}
       <aside
         className={`fixed top-0 bottom-0 left-0 z-40 flex flex-col bg-slate-900 text-slate-300 transition-all duration-300 ease-in-out border-r border-slate-800 ${
-          isCollapsed ? 'w-20' : 'w-68'
-        } ${isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+          isCollapsed ? 'w-20' : 'w-[min(17rem,85vw)] lg:w-68'
+        } ${isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}`}
       >
         {/* Brand Header */}
-        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-800/80 bg-slate-950/40">
-          <div className="flex items-center gap-3 overflow-hidden">
+        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-800/80 bg-slate-950/40 shrink-0">
+          <div className="flex items-center gap-3 overflow-hidden min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 shrink-0">
               <BookMarked className="w-5 h-5" />
             </div>
@@ -217,8 +228,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           <button
+            type="button"
+            onClick={() => setIsMobileOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer shrink-0"
+            aria-label="Close navigation menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <button
             onClick={() => setIsCollapsed(!isCollapsed)}
-            className="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+            className="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer shrink-0"
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}

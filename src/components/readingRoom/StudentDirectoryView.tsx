@@ -446,8 +446,8 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
 
       {/* Edit Student Modal */}
       {editingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 animate-scale-in">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 animate-scale-in my-auto max-h-[90vh] overflow-y-auto">
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
               <h4 className="font-extrabold text-sm">Edit Student: {editingStudent.name}</h4>
               <button onClick={() => setEditingStudent(null)} className="text-slate-400 hover:text-white">
@@ -539,8 +539,8 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
 
       {/* Change / Allot Seat Modal */}
       {reallocatingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-slate-200 animate-scale-in">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-slate-200 animate-scale-in my-auto max-h-[90vh] overflow-y-auto">
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
               <h4 className="font-extrabold text-sm">Seat Allocation</h4>
               <button onClick={() => setReallocatingStudent(null)} className="text-slate-400 hover:text-white">

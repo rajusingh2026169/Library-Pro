@@ -7,6 +7,7 @@ import {
   Building2,
   CreditCard,
   Clock,
+  Sparkles,
 } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
 import { useAuth } from '../../context/AuthContext';
@@ -19,13 +20,66 @@ export const TenantAccessBanner: React.FC<TenantAccessBannerProps> = ({
   onOpenSubscription,
 }) => {
   const { tenantAccess, platformConfig } = useTenant();
+  const reminderDays = platformConfig.expiryReminderDaysBefore || 7;
 
   if (!tenantAccess.isRestricted) {
-    // Also show a soft expiry reminder banner within N days before expiry
+    // Free Trial active banner (stronger highlight when ending soon)
+    if (tenantAccess.isTrial && !tenantAccess.isTrialExpired) {
+      const daysLeft = tenantAccess.trialDaysRemaining ?? tenantAccess.daysRemaining ?? 0;
+      const isUrgent = daysLeft <= Math.min(3, reminderDays);
+      const isReminderWindow = daysLeft <= reminderDays;
+
+      return (
+        <div
+          className={`border-b px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs ${
+            isUrgent
+              ? 'bg-rose-50 border-rose-200 text-rose-900'
+              : isReminderWindow
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {isUrgent ? (
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            ) : (
+              <Sparkles className={`w-4 h-4 shrink-0 ${isReminderWindow ? 'text-amber-600' : 'text-indigo-600'}`} />
+            )}
+            <span>
+              <strong>
+                {daysLeft === 0
+                  ? 'Free Trial Ends Today:'
+                  : isUrgent
+                  ? 'Free Trial Ending Soon:'
+                  : 'Free Trial Active:'}
+              </strong>{' '}
+              {daysLeft === 0
+                ? 'आपका फ्री ट्रायल आज समाप्त हो रहा है। सेवाएं जारी रखने के लिए प्लान चुनें।'
+                : `${daysLeft} दिन शेष हैं (${daysLeft} day(s) left in your free trial).`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSubscription}
+            className={`px-3 py-1 rounded-lg text-white font-bold text-[11px] transition cursor-pointer ${
+              isUrgent
+                ? 'bg-rose-600 hover:bg-rose-700'
+                : isReminderWindow
+                ? 'bg-amber-600 hover:bg-amber-700'
+                : 'bg-indigo-600 hover:bg-indigo-700'
+            }`}
+          >
+            View Plans & Upgrade
+          </button>
+        </div>
+      );
+    }
+
+    // Soft expiry reminder banner within N days before paid subscription expiry
     if (
       tenantAccess.daysRemaining !== null &&
       tenantAccess.daysRemaining >= 0 &&
-      tenantAccess.daysRemaining <= (platformConfig.expiryReminderDaysBefore || 7)
+      tenantAccess.daysRemaining <= reminderDays
     ) {
       return (
         <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -33,7 +87,7 @@ export const TenantAccessBanner: React.FC<TenantAccessBannerProps> = ({
             <Clock className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
               <strong>Subscription Expiring Soon:</strong> Your SaaS license renews in{' '}
-              <strong>{tenantAccess.daysRemaining}</strong> day(s).
+              <strong>{tenantAccess.daysRemaining}</strong> day(s) (आपका प्लान जल्द समाप्त होने वाला है).
             </span>
           </div>
           <button
@@ -58,9 +112,15 @@ export const TenantAccessBanner: React.FC<TenantAccessBannerProps> = ({
         <AlertTriangle className="w-4 h-4 text-amber-200 shrink-0 mt-0.5 sm:mt-0" />
         <div>
           <span className="font-black uppercase tracking-wide mr-2">
-            {tenantAccess.restrictionTitle}:
+            {tenantAccess.isTrialExpired
+              ? 'Free Trial Expired / फ्री ट्रायल समाप्त:'
+              : `${tenantAccess.restrictionTitle}:`}
           </span>
-          <span className="text-rose-100">{tenantAccess.restrictionMessage}</span>
+          <span className="text-rose-100">
+            {tenantAccess.isTrialExpired
+              ? 'आपका फ्री ट्रायल समाप्त हो चुका है। सभी सुविधाएं दोबारा चालू करने के लिए सब्सक्रिप्शन प्लान चुनें।'
+              : tenantAccess.restrictionMessage}
+          </span>
         </div>
       </div>
 
@@ -70,7 +130,7 @@ export const TenantAccessBanner: React.FC<TenantAccessBannerProps> = ({
         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-rose-700 hover:bg-rose-50 font-bold text-xs transition shrink-0 cursor-pointer"
       >
         <CreditCard className="w-3.5 h-3.5" />
-        <span>Account & Subscription Details</span>
+        <span>{tenantAccess.isTrialExpired ? 'Choose Plan & Renew' : 'Account & Subscription Details'}</span>
       </button>
     </div>
   );

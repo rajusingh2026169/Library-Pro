@@ -20,9 +20,12 @@
         "subscriptionId": { "type": "string" },
         "planId": { "type": "string" },
         "planName": { "type": "string" },
-        "subscriptionStatus": { "type": "string", "enum": ["pending", "active", "expired", "cancelled"] },
+        "subscriptionStatus": { "type": "string", "enum": ["trial", "pending", "active", "expired", "cancelled"] },
         "subscriptionStartDate": { "type": "string" },
         "subscriptionExpiryDate": { "type": "string" },
+        "isTrial": { "type": "boolean" },
+        "trialDays": { "type": "number" },
+        "trialEndDate": { "type": "string" },
         "maxSeats": { "type": "number" },
         "maxBooks": { "type": "number" },
         "maxStaff": { "type": "number" },
@@ -50,9 +53,26 @@
       },
       "required": ["id", "name", "billingCycle", "price", "durationDays", "status"]
     },
+    "SubscriptionOffer": {
+      "title": "SubscriptionOffer",
+      "description": "Global SaaS discount offers and coupon codes managed exclusively by Super Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "couponCode": { "type": "string" },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed"] },
+        "discountValue": { "type": "number" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "applicablePlanIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "inactive"] }
+      },
+      "required": ["id", "title", "discountType", "discountValue", "startDate", "endDate", "status"]
+    },
     "LibrarySubscription": {
       "title": "LibrarySubscription",
-      "description": "Tenant subscription assignment, status, and billing window",
+      "description": "Tenant subscription assignment, free trial tracking, special discount, and billing window",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -61,17 +81,22 @@
         "planId": { "type": "string" },
         "planName": { "type": "string" },
         "price": { "type": "number" },
-        "status": { "type": "string", "enum": ["pending", "active", "expired", "cancelled"] },
+        "status": { "type": "string", "enum": ["trial", "pending", "active", "expired", "cancelled"] },
         "paymentStatus": { "type": "string", "enum": ["paid", "pending", "overdue", "cancelled"] },
         "startDate": { "type": "string" },
         "expiryDate": { "type": "string" },
+        "isTrial": { "type": "boolean" },
+        "trialDays": { "type": "number" },
+        "trialEndDate": { "type": "string" },
+        "specialDiscountType": { "type": "string", "enum": ["none", "percentage", "fixed"] },
+        "specialDiscountValue": { "type": "number" },
         "autoRenew": { "type": "boolean" }
       },
       "required": ["id", "libraryId", "planId", "status", "startDate", "expiryDate"]
     },
     "SubscriptionPayment": {
       "title": "SubscriptionPayment",
-      "description": "SaaS subscription payment & invoice ledger",
+      "description": "SaaS subscription payment & GST invoice ledger",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -81,6 +106,13 @@
         "libraryId": { "type": "string" },
         "planId": { "type": "string" },
         "amount": { "type": "number" },
+        "basePrice": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "gstEnabled": { "type": "boolean" },
+        "gstRate": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "finalAmount": { "type": "number" },
         "currency": { "type": "string" },
         "paymentMethod": { "type": "string" },
         "paymentStatus": { "type": "string", "enum": ["paid", "pending", "failed", "refunded"] },
@@ -90,11 +122,16 @@
     },
     "PlatformSaaSConfig": {
       "title": "PlatformSaaSConfig",
-      "description": "Global Super Admin SaaS policy and default access restrictions",
+      "description": "Global Super Admin SaaS policy, trial duration, GST config, and default access restrictions",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "expiryReminderDaysBefore": { "type": "number" },
+        "defaultFreeTrialDays": { "type": "number" },
+        "gstEnabled": { "type": "boolean" },
+        "gstRate": { "type": "number" },
+        "gstInclusive": { "type": "boolean" },
+        "showPriceWithGst": { "type": "boolean" },
         "allowSelfServeActivation": { "type": "boolean" },
         "supportEmail": { "type": "string" },
         "companyName": { "type": "string" },
@@ -254,6 +291,25 @@
       },
       "required": ["id", "libraryId", "name", "fee", "durationDays"]
     },
+    "RROffer": {
+      "title": "RROffer",
+      "description": "Tenant-isolated student special/festival discount offers",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "title": { "type": "string" },
+        "code": { "type": "string" },
+        "offerType": { "type": "string", "enum": ["special", "festival", "student"] },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed"] },
+        "discountValue": { "type": "number" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "applicablePlanIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "inactive"] }
+      },
+      "required": ["id", "libraryId", "title", "discountType", "discountValue", "status"]
+    },
     "RRPayment": {
       "title": "RRPayment",
       "description": "Reading room student fee payment partitioned by libraryId",
@@ -293,6 +349,10 @@
     "/subscriptionPlans/{planId}": {
       "schema": { "$ref": "#/entities/SubscriptionPlan" },
       "description": "Global SaaS subscription plans"
+    },
+    "/subscriptionOffers/{offerId}": {
+      "schema": { "$ref": "#/entities/SubscriptionOffer" },
+      "description": "Global SaaS discount coupons & promotional offers"
     },
     "/subscriptions/{subscriptionId}": {
       "schema": { "$ref": "#/entities/LibrarySubscription" },
@@ -349,6 +409,10 @@
     "/rr_plans/{planId}": {
       "schema": { "$ref": "#/entities/RRPlan" },
       "description": "Tenant-isolated reading room membership plans"
+    },
+    "/rr_offers/{offerId}": {
+      "schema": { "$ref": "#/entities/RROffer" },
+      "description": "Tenant-isolated student special & festival offers"
     },
     "/rr_payments/{paymentId}": {
       "schema": { "$ref": "#/entities/RRPayment" },

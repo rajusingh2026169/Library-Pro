@@ -15,6 +15,7 @@ import { BookOpen, Loader2, Crown, AlertCircle, RefreshCw, LogOut } from 'lucide
 // Module Views
 import { DashboardView } from './components/dashboard/DashboardView';
 import { ReadingRoomMainView } from './components/readingRoom/ReadingRoomMainView';
+import { StudentFeesManagementView } from './components/readingRoom/StudentFeesManagementView';
 import { BooksList } from './components/books/BooksList';
 import { BookFormModal } from './components/books/BookFormModal';
 import { BookDetailsModal } from './components/books/BookDetailsModal';
@@ -115,7 +116,7 @@ function MainApp() {
 
       {/* Main content wrapper */}
       <div
-        className={`flex-1 flex flex-col min-h-screen transition-all duration-300 ease-in-out ${
+        className={`flex-1 min-w-0 flex flex-col min-h-screen transition-all duration-300 ease-in-out ${
           isSidebarCollapsed ? 'lg:pl-20' : 'lg:pl-68'
         }`}
       >
@@ -132,7 +133,7 @@ function MainApp() {
         <TenantAccessBanner onOpenSubscription={() => setActiveTab('subscription')} />
 
         {/* Dynamic Page Views */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {activeTab === 'dashboard' && (
             <DashboardView
               onNavigate={(tab) => setActiveTab(tab)}
@@ -154,6 +155,7 @@ function MainApp() {
           {activeTab === 'seats' && <ReadingRoomMainView initialTab="seats" />}
           {activeTab === 'attendance' && <ReadingRoomMainView initialTab="attendance" />}
           {activeTab === 'payments' && <ReadingRoomMainView initialTab="reports" />}
+          {activeTab === 'student_fees' && <StudentFeesManagementView />}
 
           {activeTab === 'books' && (
             <BooksList
@@ -398,16 +400,16 @@ function AuthenticatedApp() {
       <ReadingRoomProvider>
         {/* Sticky Super Admin Preview Notification Bar */}
         {isSuperAdmin && isViewingAsTenant && currentLibrary && (
-          <aside aria-label="Super admin inspection mode" className="bg-amber-400 text-slate-950 px-4 py-2 text-xs font-bold flex items-center justify-between sticky top-0 z-50 shadow-md">
-            <div className="flex items-center gap-2">
-              <Crown className="w-4 h-4 text-slate-950" />
-              <span>
+          <aside aria-label="Super admin inspection mode" className="bg-amber-400 text-slate-950 px-3 sm:px-4 py-2 text-xs font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-2 sticky top-0 z-50 shadow-md">
+            <div className="flex items-center gap-2 min-w-0">
+              <Crown className="w-4 h-4 text-slate-950 shrink-0" />
+              <span className="truncate">
                 Super Admin Inspection Mode: Viewing &ldquo;{currentLibrary.name}&rdquo; ({currentLibrary.code})
               </span>
             </div>
             <button
               onClick={returnToSuperAdminHQ}
-              className="px-3 py-1 bg-slate-950 text-white rounded-lg text-xs hover:bg-slate-800 transition cursor-pointer"
+              className="px-3 py-1.5 sm:py-1 bg-slate-950 text-white rounded-lg text-xs hover:bg-slate-800 transition cursor-pointer shrink-0 self-start sm:self-auto"
             >
               ← Return to Super Admin HQ
             </button>

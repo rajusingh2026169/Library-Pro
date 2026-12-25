@@ -118,33 +118,34 @@ export const Topbar: React.FC<TopbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 min-w-0">
       {/* Left: Mobile hamburger & Search bar */}
-      <div className="flex items-center gap-3 flex-1 max-w-xl">
+      <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-xl">
         <button
           onClick={onOpenMobileSidebar}
-          className="lg:hidden p-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition cursor-pointer"
+          aria-label="Open navigation menu"
+          className="lg:hidden p-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition cursor-pointer shrink-0"
         >
           <Menu className="w-5 h-5" />
         </button>
 
         {/* Global Search with instant autocomplete */}
-        <div ref={searchRef} className="relative flex-1">
+        <div ref={searchRef} className="relative flex-1 min-w-0">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onFocus={() => setIsSearchFocused(true)}
-              placeholder={isHindi ? "किताब का नाम, ISBN नंबर या छात्र का नाम / कोड खोजें..." : "Search books by title, ISBN, author or members by code..."}
-              className="w-full pl-10 pr-4 py-2 bg-slate-100/80 hover:bg-slate-100 focus:bg-white text-xs sm:text-sm text-slate-800 placeholder-slate-400 rounded-xl border border-transparent focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-all outline-hidden"
+              placeholder={isHindi ? "किताब, ISBN या छात्र खोजें..." : "Search books, ISBN, members..."}
+              className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-100/80 hover:bg-slate-100 focus:bg-white text-xs sm:text-sm text-slate-800 placeholder-slate-400 rounded-xl border border-transparent focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-all outline-hidden"
             />
           </div>
 
           {/* Autocomplete dropdown */}
           {isSearchFocused && searchQuery.length >= 2 && (
-            <div className="absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in-50 slide-in-from-top-1 duration-150">
+            <div className="fixed sm:absolute top-16 sm:top-full left-3 right-3 sm:left-0 sm:right-0 sm:mt-2 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50 max-h-[70vh] overflow-y-auto animate-in fade-in-50 slide-in-from-top-1 duration-150">
               {searchResults.books.length === 0 && searchResults.members.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-400">
                   No matching books or members found for "{searchQuery}"
@@ -226,7 +227,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       </div>
 
       {/* Right controls */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
         {/* Active Library Tenant Info Pill */}
         {currentLibrary && (
           <div className="hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200 text-xs">
@@ -271,11 +272,11 @@ export const Topbar: React.FC<TopbarProps> = ({
               message: next === 'hi' ? 'सभी विकल्प अब आसान हिंदी भाषा में उपलब्ध हैं।' : 'Switched to English interface.',
             });
           }}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition cursor-pointer"
+          className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition cursor-pointer shrink-0"
           title="Change language / भाषा बदलें"
         >
           <span>🌐</span>
-          <span className="font-semibold">{isHindi ? 'आसान हिंदी' : 'English'}</span>
+          <span className="hidden sm:inline font-semibold">{isHindi ? 'आसान हिंदी' : 'English'}</span>
         </button>
 
         {/* Quick Issue & Return Buttons */}
@@ -309,7 +310,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           </button>
 
           {isNotifOpen && (
-            <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
+            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-full sm:mt-2 sm:w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
                 <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">Alerts & Overdue</span>
                 <span className="text-[11px] font-semibold text-rose-600">
@@ -367,7 +368,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           </button>
 
           {isProfileMenuOpen && (
-            <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
+            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-full sm:mt-2 sm:w-64 max-h-[80vh] overflow-y-auto bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
               <div className="pb-3 border-b border-slate-100">
                 <p className="text-xs font-bold text-slate-900">{currentUser.displayName}</p>
                 <p className="text-[11px] text-slate-500 truncate">{currentUser.email}</p>

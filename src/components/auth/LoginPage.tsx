@@ -258,29 +258,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center px-4 py-8 sm:px-6 lg:px-8 relative overflow-hidden font-sans">
+    <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center px-3 py-6 sm:px-6 sm:py-8 lg:px-8 relative overflow-x-clip font-sans">
       {/* Background ambient lighting effects */}
-      <div className="absolute top-0 left-1/4 w-96 h-96 bg-indigo-600/15 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute top-0 left-1/4 w-60 h-60 sm:w-96 sm:h-96 bg-indigo-600/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-0 right-1/4 w-60 h-60 sm:w-96 sm:h-96 bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
 
       {/* Top bar */}
-      <div className="w-full max-w-5xl flex items-center justify-between mb-6 z-10">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shadow-indigo-600/40">
+      <div className="w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 mb-5 sm:mb-6 z-10">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shadow-indigo-600/40 shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
-          <div>
-            <span className="text-white font-black text-lg tracking-tight">LibraryPro SaaS</span>
-            <span className="ml-2 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="text-white font-black text-base sm:text-lg tracking-tight">LibraryPro SaaS</span>
+            <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
               Production Cloud
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => setLanguage(language === 'hi' ? 'en' : 'hi')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
           >
             <span>🌐</span>
             <span>{isHindi ? 'English' : 'आसान हिंदी'}</span>
@@ -356,8 +356,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
         </div>
 
         {/* Right column: Form Box */}
-        <div className="lg:col-span-7">
-          <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-indigo-950/40 relative">
+        <div className="lg:col-span-7 min-w-0">
+          <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-2xl sm:rounded-3xl p-4 sm:p-8 shadow-2xl shadow-indigo-950/40 relative">
             {/* Header Tabs */}
             <div className="flex items-center p-1 bg-slate-950 rounded-2xl mb-6 border border-slate-800/80">
               <button
@@ -528,7 +528,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
                       {isHindi ? 'ब्रांच कोड (Code) *' : 'Branch Code *'}
@@ -561,7 +561,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
                       {isHindi ? 'संचालक / ओनर का नाम *' : 'Owner / Director Name *'}
@@ -597,7 +597,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
                       {isHindi ? 'मोबाइल नंबर *' : 'Mobile Number *'}
@@ -794,9 +794,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
             )}
 
             {/* Footer Multi-Tenant info */}
-            <div className="mt-5 pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+            <div className="mt-5 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
               <span className="flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-emerald-500" />
+                <Shield className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 {isHindi ? 'सख्त डेटा पृथक्करण (Multi-Tenant RBAC)' : 'Multi-Tenant RBAC'}
               </span>
               <span>Production Suite</span>
