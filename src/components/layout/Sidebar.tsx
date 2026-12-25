@@ -14,12 +14,9 @@ import {
   ChevronRight,
   BookMarked,
   Sparkles,
-  Armchair,
   LogOut,
   Clock,
-  CreditCard,
   Crown,
-  Tag,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -33,6 +30,7 @@ export type NavigationTab =
   | 'reading_room'
   | 'seats'
   | 'attendance'
+  | 'fees_payments'
   | 'fines'
   | 'payments'
   | 'student_fees'
@@ -91,18 +89,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'reading_room' as NavigationTab,
-      label: isHindi ? 'रीडिंग रूम (Study Hall)' : 'Reading Room',
-      subtitle: isHindi ? 'स्टडी हॉल प्रबंधन' : 'Study Hall Desk',
+      label: isHindi ? 'रीडिंग रूम (Reading Room)' : 'Reading Room',
+      subtitle: isHindi ? 'स्टडी हॉल व सीट प्रबंधन' : 'Study Hall & Seat Management',
       icon: Sparkles,
       badge: 'Live',
       badgeColor: 'bg-emerald-500 text-white',
-    },
-    {
-      id: 'seats' as NavigationTab,
-      label: isHindi ? 'सीट लेआउट (Seats)' : 'Seats',
-      subtitle: isHindi ? '100+ सीट आवंटन' : 'Seat Floor Plan',
-      icon: Armchair,
-      badge: null,
     },
     {
       id: 'attendance' as NavigationTab,
@@ -112,27 +103,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: null,
     },
     {
-      id: 'fines' as NavigationTab,
-      label: isHindi ? 'फीस व जुर्माना (Fees)' : 'Fees',
-      subtitle: isHindi ? 'फीस व लेट जुर्माना' : 'Fee & Fine Ledger',
+      id: 'fees_payments' as NavigationTab,
+      label: isHindi ? 'फीस व भुगतान (Fees & Payments)' : 'Fees & Payments',
+      subtitle: isHindi ? 'लेजर, रसीद, प्लान व ऑफर' : 'Ledger, Receipts, Plans & Offers',
       icon: Receipt,
       badge: metrics.pendingFines > 0 ? `${settings.currencySymbol}${metrics.pendingFines.toFixed(0)}` : null,
       badgeColor: 'bg-rose-100 text-rose-700',
-    },
-    {
-      id: 'payments' as NavigationTab,
-      label: isHindi ? 'भुगतान व रसीद (Payments)' : 'Payments',
-      subtitle: isHindi ? 'स्टडी हॉल पेमेंट लॉग' : 'Fee Receipts & History',
-      icon: CreditCard,
-      badge: null,
-    },
-    {
-      id: 'student_fees' as NavigationTab,
-      label: isHindi ? 'फीस व ऑफर प्रबंधन (Pricing)' : 'Student Fees & Offers',
-      subtitle: isHindi ? 'प्लान, डिस्काउंट व GST' : 'Plans, Offers & GST',
-      icon: Tag,
-      badge: null,
-      requiresPermission: 'OWNER' as const,
     },
     {
       id: 'circulation' as NavigationTab,
@@ -256,7 +232,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               return null;
             }
 
-            const isActive = activeTab === item.id;
+            const isActive =
+              activeTab === item.id ||
+              (item.id === 'reading_room' && activeTab === 'seats') ||
+              (item.id === 'fees_payments' &&
+                (activeTab === 'fines' ||
+                  activeTab === 'payments' ||
+                  activeTab === 'student_fees'));
             const Icon = item.icon;
 
             return (

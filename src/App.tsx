@@ -14,8 +14,8 @@ import { BookOpen, Loader2, Crown, AlertCircle, RefreshCw, LogOut } from 'lucide
 
 // Module Views
 import { DashboardView } from './components/dashboard/DashboardView';
-import { ReadingRoomMainView } from './components/readingRoom/ReadingRoomMainView';
-import { StudentFeesManagementView } from './components/readingRoom/StudentFeesManagementView';
+import { ReadingRoomMainView, ReadingRoomSection } from './components/readingRoom/ReadingRoomMainView';
+import { FeesPaymentsHubView, FeesPaymentsSubTab } from './components/fees/FeesPaymentsHubView';
 import { BooksList } from './components/books/BooksList';
 import { BookFormModal } from './components/books/BookFormModal';
 import { BookDetailsModal } from './components/books/BookDetailsModal';
@@ -27,7 +27,6 @@ import { IssueBookModal } from './components/circulation/IssueBookModal';
 import { ReturnBookModal } from './components/circulation/ReturnBookModal';
 import { ReservationsList } from './components/reservations/ReservationsList';
 import { NewReservationModal } from './components/reservations/NewReservationModal';
-import { FinesList } from './components/fines/FinesList';
 import { CollectPaymentModal } from './components/fines/CollectPaymentModal';
 import { ReceiptModal } from './components/fines/ReceiptModal';
 import { ReportsView } from './components/reports/ReportsView';
@@ -42,8 +41,46 @@ function MainApp() {
   const { books, members, fines, addBook, updateBook, addMember, updateMember } = useApp();
 
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
+  const [readingRoomSection, setReadingRoomSection] = useState<ReadingRoomSection>('management');
+  const [feesSubTab, setFeesSubTab] = useState<FeesPaymentsSubTab>('ledger');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  const handleNavigate = (tab: NavigationTab) => {
+    if (tab === 'reading_room') {
+      setReadingRoomSection('management');
+      setActiveTab('reading_room');
+      return;
+    }
+    if (tab === 'seats') {
+      setReadingRoomSection('seats');
+      setActiveTab('reading_room');
+      return;
+    }
+    if (tab === 'fines') {
+      setFeesSubTab('ledger');
+      setActiveTab('fees_payments');
+      return;
+    }
+    if (tab === 'payments') {
+      setFeesSubTab('payments');
+      setActiveTab('fees_payments');
+      return;
+    }
+    if (tab === 'student_fees') {
+      setFeesSubTab('offers');
+      setActiveTab('fees_payments');
+      return;
+    }
+    setActiveTab(tab);
+  };
+
+  const handleReadingRoomSectionChange = (section: ReadingRoomSection) => {
+    setReadingRoomSection(section);
+    if (activeTab === 'attendance' || activeTab === 'seats') {
+      setActiveTab('reading_room');
+    }
+  };
 
   // Modals state
   const [isIssueModalOpen, setIsIssueModalOpen] = useState(false);
@@ -107,7 +144,7 @@ function MainApp() {
       {/* Sidebar */}
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleNavigate}
         isCollapsed={isSidebarCollapsed}
         setIsCollapsed={setIsSidebarCollapsed}
         isMobileOpen={isMobileSidebarOpen}
@@ -136,7 +173,7 @@ function MainApp() {
         <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {activeTab === 'dashboard' && (
             <DashboardView
-              onNavigate={(tab) => setActiveTab(tab)}
+              onNavigate={handleNavigate}
               onOpenQuickIssue={() => handleOpenQuickIssue()}
               onOpenQuickReturn={() => handleOpenQuickReturn()}
               onOpenAddBook={() => {
@@ -151,11 +188,30 @@ function MainApp() {
             />
           )}
 
-          {activeTab === 'reading_room' && <ReadingRoomMainView initialTab="seats" />}
-          {activeTab === 'seats' && <ReadingRoomMainView initialTab="seats" />}
-          {activeTab === 'attendance' && <ReadingRoomMainView initialTab="attendance" />}
-          {activeTab === 'payments' && <ReadingRoomMainView initialTab="reports" />}
-          {activeTab === 'student_fees' && <StudentFeesManagementView />}
+          {(activeTab === 'reading_room' || activeTab === 'seats') && (
+            <ReadingRoomMainView
+              initialSection={readingRoomSection}
+              onSectionChange={handleReadingRoomSectionChange}
+            />
+          )}
+          {activeTab === 'attendance' && (
+            <ReadingRoomMainView
+              initialSection="management"
+              initialTab="attendance"
+              onSectionChange={handleReadingRoomSectionChange}
+            />
+          )}
+          {(activeTab === 'fees_payments' ||
+            activeTab === 'fines' ||
+            activeTab === 'payments' ||
+            activeTab === 'student_fees') && (
+            <FeesPaymentsHubView
+              initialSubTab={feesSubTab}
+              onSubTabChange={setFeesSubTab}
+              onOpenCollectFine={(fine) => setCollectingFine(fine)}
+              onOpenFineReceipt={(fine) => setViewingReceiptFine(fine)}
+            />
+          )}
 
           {activeTab === 'books' && (
             <BooksList
@@ -199,13 +255,6 @@ function MainApp() {
             <ReservationsList
               onOpenNewReservation={() => handleOpenReservation()}
               onFulfillToIssue={(bookId, memberId) => handleOpenQuickIssue(bookId, memberId)}
-            />
-          )}
-
-          {activeTab === 'fines' && (
-            <FinesList
-              onOpenCollectPayment={(fine) => setCollectingFine(fine)}
-              onOpenReceipt={(fine) => setViewingReceiptFine(fine)}
             />
           )}
 
