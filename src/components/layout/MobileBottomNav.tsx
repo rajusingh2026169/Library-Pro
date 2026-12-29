@@ -21,16 +21,18 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { NavigationTab } from './Sidebar';
-import { ReadingRoomSection } from '../readingRoom/ReadingRoomMainView';
+import { ReadingRoomSection, ReadingRoomTab } from '../readingRoom/ReadingRoomMainView';
 import { FeesPaymentsSubTab } from '../fees/FeesPaymentsHubView';
 
 interface MobileBottomNavProps {
   activeTab: NavigationTab;
   readingRoomSection: ReadingRoomSection;
+  readingRoomTab?: ReadingRoomTab;
   feesSubTab: FeesPaymentsSubTab;
   isMenuOpen: boolean;
   onNavigate: (tab: NavigationTab) => void;
   onReadingRoomSectionChange: (section: ReadingRoomSection) => void;
+  onReadingRoomTabChange?: (tab: ReadingRoomTab) => void;
   onFeesSubTabChange: (subTab: FeesPaymentsSubTab) => void;
   onOpenMenu: () => void;
   onOpenQuickIssue: () => void;
@@ -48,10 +50,12 @@ interface ContextAction {
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeTab,
   readingRoomSection,
+  readingRoomTab = 'attendance',
   feesSubTab,
   isMenuOpen,
   onNavigate,
   onReadingRoomSectionChange,
+  onReadingRoomTabChange,
   onFeesSubTabChange,
   onOpenMenu,
   onOpenQuickIssue,
@@ -63,15 +67,19 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   // Contextual related-feature buttons tailored to the active screen/page
   const contextActions: ContextAction[] = React.useMemo(() => {
-    if (activeTab === 'reading_room' || activeTab === 'seats' || activeTab === 'attendance') {
+    if (activeTab === 'reading_room' || activeTab === 'seats') {
       return [
         {
-          key: 'rr_desk',
-          label: isHindi ? 'डेस्क' : 'Study Desk',
-          icon: Sparkles,
-          active: activeTab === 'reading_room' && readingRoomSection === 'management',
+          key: 'rr_att',
+          label: isHindi ? 'हाजिरी' : 'Attendance',
+          icon: Clock,
+          active:
+            activeTab === 'reading_room' &&
+            readingRoomSection === 'management' &&
+            readingRoomTab === 'attendance',
           onClick: () => {
             onReadingRoomSectionChange('management');
+            onReadingRoomTabChange?.('attendance');
             onNavigate('reading_room');
           },
         },
@@ -79,18 +87,13 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           key: 'rr_seats',
           label: isHindi ? 'सीटें' : 'Seats',
           icon: Armchair,
-          active: activeTab === 'seats' || (activeTab === 'reading_room' && readingRoomSection === 'seats'),
+          active:
+            activeTab === 'seats' ||
+            (activeTab === 'reading_room' && readingRoomSection === 'seats'),
           onClick: () => {
             onReadingRoomSectionChange('seats');
             onNavigate('seats');
           },
-        },
-        {
-          key: 'rr_att',
-          label: isHindi ? 'हाजिरी' : 'Attendance',
-          icon: Clock,
-          active: activeTab === 'attendance',
-          onClick: () => onNavigate('attendance'),
         },
       ];
     }
@@ -244,18 +247,19 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   }, [
     activeTab,
     readingRoomSection,
+    readingRoomTab,
     feesSubTab,
     isHindi,
     isOwner,
     onNavigate,
     onReadingRoomSectionChange,
+    onReadingRoomTabChange,
     onFeesSubTabChange,
     onOpenQuickIssue,
     onOpenQuickReturn,
   ]);
 
-  const isReadingActive =
-    activeTab === 'reading_room' || activeTab === 'seats' || activeTab === 'attendance';
+  const isReadingActive = activeTab === 'reading_room' || activeTab === 'seats';
   const isFeesActive =
     activeTab === 'fees_payments' ||
     activeTab === 'fines' ||

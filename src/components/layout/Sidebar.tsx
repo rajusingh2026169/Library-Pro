@@ -14,7 +14,6 @@ import {
   ChevronRight,
   Sparkles,
   LogOut,
-  Clock,
   Crown,
   X,
   MessageSquare,
@@ -33,7 +32,6 @@ export type NavigationTab =
   | 'members'
   | 'reading_room'
   | 'seats'
-  | 'attendance'
   | 'fees_payments'
   | 'fines'
   | 'payments'
@@ -97,17 +95,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'reading_room' as NavigationTab,
       label: isHindi ? 'रीडिंग रूम (Reading Room)' : 'Reading Room',
-      subtitle: isHindi ? 'स्टडी हॉल व सीट प्रबंधन' : 'Study Hall & Seat Management',
+      subtitle: isHindi ? 'सीट व हाजिरी प्रबंधन' : 'Seat & Attendance Management',
       icon: Sparkles,
       badge: 'Live',
       badgeColor: 'bg-emerald-500 text-white',
-    },
-    {
-      id: 'attendance' as NavigationTab,
-      label: isHindi ? 'हाजिरी (Attendance)' : 'Attendance',
-      subtitle: isHindi ? 'दैनिक चेक-इन/आउट' : 'Check-In & Logs',
-      icon: Clock,
-      badge: null,
     },
     {
       id: 'fees_payments' as NavigationTab,

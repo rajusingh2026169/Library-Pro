@@ -163,10 +163,10 @@ export const ReadingRoomMainView: React.FC<ReadingRoomMainViewProps> = ({
   }> = [
     {
       id: 'management',
-      label: isHindi ? 'रीडिंग रूम प्रबंधन (Reading Room Management)' : 'Reading Room Management',
+      label: isHindi ? 'हाजिरी व स्टडी डेस्क (Attendance Management)' : 'Attendance Management',
       subtitle: isHindi
-        ? 'स्टडी हॉल डेस्क, छात्र चेक-इन/आउट व हाजिरी'
-        : 'Study Hall Desk, student check-in/out & attendance',
+        ? 'चेक-इन, चेक-आउट, हाजिरी लॉग, छात्र व रिपोर्ट्स'
+        : 'Check-In, Check-Out, Attendance Logs, Students & Reports',
       icon: Sparkles,
       badge: `${metrics.currentlyPresent} ${isHindi ? 'अंदर' : 'Inside'}`,
       badgeClass: 'bg-amber-100 text-amber-800',

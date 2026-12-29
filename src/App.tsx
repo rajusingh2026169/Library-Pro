@@ -16,7 +16,11 @@ import { BookOpen, Loader2, Crown, AlertCircle, RefreshCw, LogOut } from 'lucide
 
 // Module Views
 import { DashboardView } from './components/dashboard/DashboardView';
-import { ReadingRoomMainView, ReadingRoomSection } from './components/readingRoom/ReadingRoomMainView';
+import {
+  ReadingRoomMainView,
+  ReadingRoomSection,
+  ReadingRoomTab,
+} from './components/readingRoom/ReadingRoomMainView';
 import { FeesPaymentsHubView, FeesPaymentsSubTab } from './components/fees/FeesPaymentsHubView';
 import { BooksList } from './components/books/BooksList';
 import { BookFormModal } from './components/books/BookFormModal';
@@ -48,6 +52,7 @@ function MainApp() {
 
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
   const [readingRoomSection, setReadingRoomSection] = useState<ReadingRoomSection>('management');
+  const [readingRoomTab, setReadingRoomTab] = useState<ReadingRoomTab>('attendance');
   const [feesSubTab, setFeesSubTab] = useState<FeesPaymentsSubTab>('ledger');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -83,7 +88,7 @@ function MainApp() {
 
   const handleReadingRoomSectionChange = (section: ReadingRoomSection) => {
     setReadingRoomSection(section);
-    if (activeTab === 'attendance' || activeTab === 'seats') {
+    if (activeTab === 'seats') {
       setActiveTab('reading_room');
     }
   };
@@ -198,13 +203,7 @@ function MainApp() {
           {(activeTab === 'reading_room' || activeTab === 'seats') && (
             <ReadingRoomMainView
               initialSection={readingRoomSection}
-              onSectionChange={handleReadingRoomSectionChange}
-            />
-          )}
-          {activeTab === 'attendance' && (
-            <ReadingRoomMainView
-              initialSection="management"
-              initialTab="attendance"
+              initialTab={readingRoomTab}
               onSectionChange={handleReadingRoomSectionChange}
             />
           )}
@@ -287,10 +286,12 @@ function MainApp() {
       <MobileBottomNav
         activeTab={activeTab}
         readingRoomSection={readingRoomSection}
+        readingRoomTab={readingRoomTab}
         feesSubTab={feesSubTab}
         isMenuOpen={isMobileSidebarOpen}
         onNavigate={handleNavigate}
         onReadingRoomSectionChange={handleReadingRoomSectionChange}
+        onReadingRoomTabChange={setReadingRoomTab}
         onFeesSubTabChange={setFeesSubTab}
         onOpenMenu={() => setIsMobileSidebarOpen((v) => !v)}
         onOpenQuickIssue={() => handleOpenQuickIssue()}
