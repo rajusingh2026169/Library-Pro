@@ -15,28 +15,49 @@ import {
   Building2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useTenant } from '../../context/TenantContext';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
+import {
+  getFullLibraryName,
+  getLibrarySubtitle,
+  getLibraryContactInfo,
+  getLibraryFilenamePrefix,
+  getResponsiveTitleSizeClass,
+} from '../../lib/libraryBranding';
 import { Badge } from '../common/Badge';
 import { PrintableReportModal, ReportType } from './PrintableReportModal';
 
 export const ReportsView: React.FC = () => {
   const { books, members, loans, fines, settings, language, currentUser } = useApp();
+  const { currentLibrary } = useTenant();
   const { students, seats, plans } = useReadingRoom();
   const isHindi = language === 'hi';
+
+  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
+  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
+  const contact = getLibraryContactInfo(settings, currentLibrary);
+  const contactLine = [contact.address, contact.email, contact.phone].filter(Boolean).join(' • ');
 
   const [reportType, setReportType] = useState<ReportType>('circulation');
   const [dateFilter, setDateFilter] = useState<'30days' | '90days' | 'all'>('all');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
-  // Export to CSV function
+  // Export to CSV function (includes full registered library name in metadata row & filename)
   const exportToCSV = (filename: string, headers: string[], rows: (string | number)[][]) => {
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((e) => e.map((val) => `"${String(val).replace(/"/g, '""')}"`).join(','))].join('\n');
+    const safePrefix = getLibraryFilenamePrefix(fullLibraryName, contact.branchCode);
+    const metaLine = fullLibraryName
+      ? `"Library: ${fullLibraryName.replace(/"/g, '""')}"`
+      : '';
+    const lines = [
+      ...(metaLine ? [metaLine] : []),
+      headers.join(','),
+      ...rows.map((e) => e.map((val) => `"${String(val).replace(/"/g, '""')}"`).join(',')),
+    ];
+    const csvContent = 'data:text/csv;charset=utf-8,' + lines.join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `${filename}_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `${safePrefix}_${filename}_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -246,19 +267,30 @@ export const ReportsView: React.FC = () => {
 
       {/* Print-Only Official Letterhead Header (when directly printed via browser native print) */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
-        <div className="flex items-start justify-between">
-          <div>
-            <h1 className="text-xl font-black text-slate-900 uppercase">
-              {settings.institutionName || 'CENTRAL HIGHER ACADEMIC INSTITUTION'}
-            </h1>
-            <h2 className="text-sm font-bold text-indigo-900">
-              {settings.libraryName || 'CENTRAL LIBRARY & INFORMATION RESOURCE CENTER'}
-            </h2>
-            <p className="text-[10px] text-slate-500 mt-0.5">
-              {settings.address || 'University Campus'} • {settings.email} • {settings.phone}
-            </p>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            {fullLibraryName && (
+              <h1
+                className={`font-black text-slate-900 uppercase ${getResponsiveTitleSizeClass(
+                  fullLibraryName,
+                  'report'
+                )}`}
+              >
+                {fullLibraryName}
+              </h1>
+            )}
+            {librarySubtitle && (
+              <h2 className="text-sm font-bold text-indigo-900 mt-0.5 break-words whitespace-normal">
+                {librarySubtitle}
+              </h2>
+            )}
+            {contactLine && (
+              <p className="text-[10px] text-slate-500 mt-0.5 break-words whitespace-normal">
+                {contactLine}
+              </p>
+            )}
           </div>
-          <div className="text-right text-[10px] text-slate-600">
+          <div className="text-right text-[10px] text-slate-600 shrink-0">
             <span className="font-bold uppercase tracking-wider block text-slate-900">OFFICIAL AUDIT REPORT</span>
             <p>Printed: {new Date().toLocaleDateString()} {new Date().toLocaleTimeString()}</p>
             <p>Auditor: {currentUser.displayName} ({currentUser.role})</p>

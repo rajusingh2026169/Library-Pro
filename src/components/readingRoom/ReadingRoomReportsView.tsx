@@ -14,6 +14,14 @@ import {
 } from 'lucide-react';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import { useApp } from '../../context/AppContext';
+import { useTenant } from '../../context/TenantContext';
+import {
+  getFullLibraryName,
+  getLibrarySubtitle,
+  getLibraryContactInfo,
+  getLibraryFilenamePrefix,
+  getResponsiveTitleSizeClass,
+} from '../../lib/libraryBranding';
 import { RRPayment, RRStudent } from '../../types/readingRoom';
 
 interface ReadingRoomReportsViewProps {
@@ -27,6 +35,12 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
 }) => {
   const { payments, students, attendance } = useReadingRoom();
   const { settings } = useApp();
+  const { currentLibrary } = useTenant();
+
+  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
+  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
+  const contact = getLibraryContactInfo(settings, currentLibrary);
+  const contactLine = [contact.address, contact.phone, contact.email].filter(Boolean).join(' • ');
 
   const [activeReportTab, setActiveReportTab] = useState<'fees' | 'dues' | 'attendance' | 'expiries'>('fees');
   const [feeSearch, setFeeSearch] = useState('');
@@ -76,24 +90,29 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
 
   // Export CSV helper
   const handleExportCSV = () => {
+    const safePrefix = getLibraryFilenamePrefix(fullLibraryName, contact.branchCode);
+    const metaLine = fullLibraryName
+      ? `"Library: ${fullLibraryName.replace(/"/g, '""')}"`
+      : '';
     if (activeReportTab === 'fees') {
       const headers = ['Receipt No', 'Date', 'Student ID', 'Student Name', 'Mobile', 'Plan', 'Seat', 'Amount', 'Method'];
       const rows = filteredPayments.map((p) => [
         p.receiptNumber,
         p.paymentDate,
         p.studentCode,
-        `"${p.studentName}"`,
+        `"${String(p.studentName).replace(/"/g, '""')}"`,
         p.mobile || '',
-        `"${p.planName}"`,
+        `"${String(p.planName).replace(/"/g, '""')}"`,
         p.seatNumber || '',
         p.netAmount,
         p.paymentMethod,
       ]);
-      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+      const lines = [...(metaLine ? [metaLine] : []), headers.join(','), ...rows.map((e) => e.join(','))];
+      const csvContent = 'data:text/csv;charset=utf-8,' + lines.join('\n');
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement('a');
       link.setAttribute('href', encodedUri);
-      link.setAttribute('download', `ReadingRoom_Fee_Report_${today}.csv`);
+      link.setAttribute('download', `${safePrefix}_Fee_Report_${today}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -101,27 +120,71 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
       const headers = ['Student ID', 'Name', 'Mobile', 'Plan', 'Seat', 'Due Amount'];
       const rows = dueStudents.map((s) => [
         s.studentId,
-        `"${s.name}"`,
+        `"${String(s.name).replace(/"/g, '""')}"`,
         s.mobile,
-        `"${s.planName}"`,
+        `"${String(s.planName).replace(/"/g, '""')}"`,
         s.allottedSeatNumber || '',
         s.dueAmount,
       ]);
-      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+      const lines = [...(metaLine ? [metaLine] : []), headers.join(','), ...rows.map((e) => e.join(','))];
+      const csvContent = 'data:text/csv;charset=utf-8,' + lines.join('\n');
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement('a');
       link.setAttribute('href', encodedUri);
-      link.setAttribute('download', `ReadingRoom_Due_Payments_${today}.csv`);
+      link.setAttribute('download', `${safePrefix}_Due_Payments_${today}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
     }
   };
 
+  const reportTabLabel =
+    activeReportTab === 'fees'
+      ? 'Fee Collection Report'
+      : activeReportTab === 'dues'
+      ? 'Pending Dues / Outstanding Report'
+      : activeReportTab === 'attendance'
+      ? 'Student Attendance Report'
+      : 'Expiries & Renewals Report';
+
   return (
     <div className="space-y-6">
+      {/* Print-Only Dynamic Registered Library Letterhead */}
+      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            {fullLibraryName && (
+              <h1
+                className={`font-black text-slate-900 uppercase ${getResponsiveTitleSizeClass(
+                  fullLibraryName,
+                  'report'
+                )}`}
+              >
+                {fullLibraryName}
+              </h1>
+            )}
+            {librarySubtitle && (
+              <p className="text-xs font-bold text-indigo-800 mt-0.5 break-words whitespace-normal">
+                {librarySubtitle}
+              </p>
+            )}
+            {contactLine && (
+              <p className="text-[10px] text-slate-500 mt-0.5 break-words whitespace-normal">
+                {contactLine}
+              </p>
+            )}
+          </div>
+          <div className="text-right text-[10px] text-slate-600 shrink-0">
+            <span className="font-bold uppercase tracking-wider block text-slate-900">
+              {reportTabLabel}
+            </span>
+            <p>Printed: {new Date().toLocaleDateString('en-IN')}</p>
+          </div>
+        </div>
+      </div>
+
       {/* Top Header & Export */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs print:hidden">
         <div>
           <h2 className="text-xl font-black text-slate-900 tracking-tight">
             Reading Room Reports & Financials

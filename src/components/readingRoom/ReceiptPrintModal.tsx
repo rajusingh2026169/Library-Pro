@@ -2,6 +2,13 @@ import React from 'react';
 import { X, Printer, Receipt, CheckCircle, MapPin, Phone, Mail, Building } from 'lucide-react';
 import { RRPayment } from '../../types/readingRoom';
 import { useApp } from '../../context/AppContext';
+import { useTenant } from '../../context/TenantContext';
+import {
+  getFullLibraryName,
+  getLibrarySubtitle,
+  getLibraryContactInfo,
+  getResponsiveTitleSizeClass,
+} from '../../lib/libraryBranding';
 
 interface ReceiptPrintModalProps {
   isOpen: boolean;
@@ -15,8 +22,13 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
   receipt,
 }) => {
   const { settings } = useApp();
+  const { currentLibrary } = useTenant();
 
   if (!isOpen || !receipt) return null;
+
+  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
+  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
+  const contact = getLibraryContactInfo(settings, currentLibrary);
 
   const handlePrint = () => {
     window.print();
@@ -56,24 +68,39 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
           >
             {/* Header */}
             <div className="border-b-2 border-slate-800 pb-4 text-center">
-              <div className="flex items-center justify-center gap-2 text-indigo-700 font-extrabold text-lg uppercase tracking-tight">
-                <Building className="w-5 h-5" />
-                {settings.institutionName || 'LibraryPro Modern Study Hall'}
+              <div className="flex items-start justify-center gap-2 text-indigo-700 font-extrabold uppercase tracking-tight">
+                <Building className="w-5 h-5 shrink-0 mt-0.5" />
+                <span className={getResponsiveTitleSizeClass(fullLibraryName, 'receipt')}>
+                  {fullLibraryName}
+                </span>
               </div>
-              <p className="text-xs text-slate-600 mt-1 font-medium">
-                {settings.libraryName || 'Central Reading Room & Digital Library'}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5 flex items-center justify-center gap-4 flex-wrap">
-                <span className="flex items-center gap-1">
-                  <MapPin className="w-3 h-3" /> {settings.address || 'University Campus, Prayagraj'}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Phone className="w-3 h-3" /> +91 {settings.phone || '9876543210'}
-                </span>
-              </p>
-              {settings.studentGstNumber && (
+              {librarySubtitle && (
+                <p className="text-xs text-slate-600 mt-1 font-medium break-words whitespace-normal">
+                  {librarySubtitle}
+                </p>
+              )}
+              {(contact.address || contact.phone || contact.email) && (
+                <p className="text-[11px] text-slate-500 mt-1 flex items-center justify-center gap-x-4 gap-y-1 flex-wrap">
+                  {contact.address && (
+                    <span className="inline-flex items-center gap-1 break-words whitespace-normal">
+                      <MapPin className="w-3 h-3 shrink-0" /> {contact.address}
+                    </span>
+                  )}
+                  {contact.phone && (
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="w-3 h-3 shrink-0" /> {contact.phone}
+                    </span>
+                  )}
+                  {contact.email && (
+                    <span className="inline-flex items-center gap-1 break-all">
+                      <Mail className="w-3 h-3 shrink-0" /> {contact.email}
+                    </span>
+                  )}
+                </p>
+              )}
+              {contact.gstNumber && (
                 <p className="text-[10px] font-mono font-bold text-slate-600 mt-1">
-                  GSTIN: {settings.studentGstNumber}
+                  GSTIN: {contact.gstNumber}
                 </p>
               )}
             </div>

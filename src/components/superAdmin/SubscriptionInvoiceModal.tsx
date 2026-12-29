@@ -94,7 +94,9 @@ export const SubscriptionInvoiceModal: React.FC<SubscriptionInvoiceModalProps> =
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 Billed To (Tenant Library)
               </p>
-              <p className="text-sm font-bold text-slate-900 mt-1">{payment.libraryName}</p>
+              <p className="text-sm font-bold text-slate-900 mt-1 break-words whitespace-normal [overflow-wrap:anywhere]">
+                {payment.libraryName}
+              </p>
               <p className="text-xs text-slate-600">Owner: {payment.ownerName}</p>
               <p className="text-xs text-slate-500 font-mono break-all">{payment.ownerEmail}</p>
               <p className="text-[11px] text-slate-500 font-mono mt-1 break-all">

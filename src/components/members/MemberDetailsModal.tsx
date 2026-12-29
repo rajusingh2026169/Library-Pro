@@ -3,6 +3,12 @@ import { Modal } from '../common/Modal';
 import { Member, Loan, FineRecord } from '../../types';
 import { Badge } from '../common/Badge';
 import { useApp } from '../../context/AppContext';
+import { useTenant } from '../../context/TenantContext';
+import {
+  getFullLibraryName,
+  getLibrarySubtitle,
+  getResponsiveTitleSizeClass,
+} from '../../lib/libraryBranding';
 import {
   User,
   Mail,
@@ -33,10 +39,14 @@ export const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
   onOpenCollectFine,
 }) => {
   const { loans, fines, settings, updateMemberStatus, hasPermission, language } = useApp();
+  const { currentLibrary } = useTenant();
   const isHindi = language === 'hi';
   const [activeTab, setActiveTab] = useState<'overview' | 'loans' | 'card'>('overview');
 
   if (!member) return null;
+
+  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
+  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
 
   const memberLoans = loans.filter((l) => l.memberId === member.id);
   const activeLoans = memberLoans.filter((l) => l.status === 'active' || l.status === 'overdue');
@@ -305,12 +315,25 @@ export const MemberDetailsModal: React.FC<MemberDetailsModalProps> = ({
         {activeTab === 'card' && (
           <div className="flex flex-col items-center space-y-4 py-2">
             <div className="w-full max-w-md bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 text-white shadow-xl border border-indigo-500/20 relative overflow-hidden">
-              <div className="flex items-center justify-between border-b border-indigo-400/20 pb-3">
-                <div>
-                  <h3 className="text-sm font-extrabold tracking-tight">{settings.institutionName}</h3>
-                  <p className="text-[10px] text-indigo-300 font-medium">{settings.libraryName}</p>
+              <div className="flex items-start justify-between gap-3 border-b border-indigo-400/20 pb-3">
+                <div className="min-w-0 flex-1">
+                  {fullLibraryName && (
+                    <h3
+                      className={`font-extrabold tracking-tight text-white ${getResponsiveTitleSizeClass(
+                        fullLibraryName,
+                        'card'
+                      )}`}
+                    >
+                      {fullLibraryName}
+                    </h3>
+                  )}
+                  {librarySubtitle && (
+                    <p className="text-[10px] text-indigo-300 font-medium mt-0.5 break-words whitespace-normal">
+                      {librarySubtitle}
+                    </p>
+                  )}
                 </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 uppercase">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 uppercase shrink-0 whitespace-nowrap">
                   {member.memberType} Pass
                 </span>
               </div>

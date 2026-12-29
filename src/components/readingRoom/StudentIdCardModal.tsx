@@ -2,6 +2,13 @@ import React, { useState } from 'react';
 import { X, Printer, ShieldCheck, Phone, MapPin, Calendar, Clock, Armchair, QrCode as QrCodeIcon, Barcode } from 'lucide-react';
 import { RRStudent } from '../../types/readingRoom';
 import { useApp } from '../../context/AppContext';
+import { useTenant } from '../../context/TenantContext';
+import {
+  getFullLibraryName,
+  getLibrarySubtitle,
+  getLibraryContactInfo,
+  getResponsiveTitleSizeClass,
+} from '../../lib/libraryBranding';
 import { QRCodeView } from '../common/QRCodeView';
 
 interface StudentIdCardModalProps {
@@ -16,8 +23,13 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
   student,
 }) => {
   const { settings } = useApp();
+  const { currentLibrary } = useTenant();
 
   if (!isOpen || !student) return null;
+
+  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
+  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
+  const contact = getLibraryContactInfo(settings, currentLibrary);
 
   const handlePrint = () => {
     window.print();
@@ -65,14 +77,26 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
             {/* ID Card Header */}
             <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white px-5 py-4 text-center relative overflow-hidden">
               <div className="relative z-10">
-                <span className="text-[10px] tracking-widest font-extrabold uppercase text-indigo-300 block">
-                  {settings.institutionName || 'CENTRAL STUDY LIBRARY'}
-                </span>
-                <h4 className="text-base font-black tracking-tight mt-0.5">
+                {fullLibraryName && (
+                  <span
+                    className={`tracking-wider font-extrabold uppercase text-indigo-200 block ${getResponsiveTitleSizeClass(
+                      fullLibraryName,
+                      'card'
+                    )}`}
+                  >
+                    {fullLibraryName}
+                  </span>
+                )}
+                {librarySubtitle && (
+                  <span className="text-[9px] text-indigo-300/90 font-semibold block mt-0.5 break-words whitespace-normal">
+                    {librarySubtitle}
+                  </span>
+                )}
+                <h4 className="text-base font-black tracking-tight mt-1">
                   READING ROOM PATRON PASS
                 </h4>
                 <p className="text-[10px] text-slate-300 mt-0.5 font-medium">
-                  Silent Study Hall & Digital Learning Center
+                  Silent Study Hall &amp; Digital Learning Center
                 </p>
               </div>
               {/* Pattern effect */}
@@ -211,16 +235,18 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
             </div>
 
             {/* Footer with Authorized Stamp line */}
-            <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex items-center justify-between text-[10px] text-slate-500">
-              <span className="flex items-center gap-1">
-                <MapPin className="w-3 h-3 text-slate-400" />
-                {settings.branchCode || 'Central Campus'}
+            <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+              <span className="flex items-center gap-1 min-w-0 break-words">
+                <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                {contact.branchCode || contact.address || ''}
               </span>
-              <div className="text-right">
+              <div className="text-right shrink-0">
                 <span className="font-serif italic font-bold text-slate-700 block text-xs">
                   Authorized Signatory
                 </span>
-                <span className="text-[9px] text-slate-400">LibraryPro Desk</span>
+                <span className="text-[9px] text-slate-400 block max-w-[160px] break-words whitespace-normal">
+                  {fullLibraryName || 'Library Desk'}
+                </span>
               </div>
             </div>
           </div>

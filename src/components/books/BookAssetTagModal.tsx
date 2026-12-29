@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { X, Printer, Download, BookOpen, Layers, Check, Copy, Tag, MapPin } from 'lucide-react';
 import { Book } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useTenant } from '../../context/TenantContext';
+import { getFullLibraryName, getResponsiveTitleSizeClass } from '../../lib/libraryBranding';
 import { QRCodeView } from '../common/QRCodeView';
 
 interface BookAssetTagModalProps {
@@ -16,10 +18,13 @@ export const BookAssetTagModal: React.FC<BookAssetTagModalProps> = ({
   book,
 }) => {
   const { settings } = useApp();
+  const { currentLibrary } = useTenant();
   const [copiesCount, setCopiesCount] = useState<number>(1);
   const [labelSize, setLabelSize] = useState<'standard' | 'compact' | 'spine'>('standard');
 
   if (!isOpen || !book) return null;
+
+  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
 
   const handlePrint = () => {
     window.print();
@@ -129,12 +134,17 @@ export const BookAssetTagModal: React.FC<BookAssetTagModalProps> = ({
                 key={copyNum}
                 className="bg-white rounded-xl border-2 border-dashed border-slate-300 p-4 shadow-sm flex flex-col justify-between relative hover:border-indigo-400 transition"
               >
-                {/* Header with Institution */}
-                <div className="border-b border-slate-200 pb-2 mb-2 flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-indigo-900 truncate">
-                    {settings.institutionName || 'CENTRAL LIBRARY'}
+                {/* Header with Full Registered Library Name */}
+                <div className="border-b border-slate-200 pb-2 mb-2 flex items-start justify-between gap-2">
+                  <span
+                    className={`font-black uppercase tracking-wide text-indigo-900 flex-1 min-w-0 ${getResponsiveTitleSizeClass(
+                      fullLibraryName,
+                      'tag'
+                    )}`}
+                  >
+                    {fullLibraryName}
                   </span>
-                  <span className="text-[9px] font-mono font-bold bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-100">
+                  <span className="text-[9px] font-mono font-bold bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-100 shrink-0 whitespace-nowrap">
                     COPY {copyNum} / {book.totalCopies || 1}
                   </span>
                 </div>

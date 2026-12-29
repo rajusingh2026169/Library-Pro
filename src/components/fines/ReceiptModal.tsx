@@ -2,6 +2,13 @@ import React from 'react';
 import { Modal } from '../common/Modal';
 import { FineRecord } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useTenant } from '../../context/TenantContext';
+import {
+  getFullLibraryName,
+  getLibrarySubtitle,
+  getLibraryContactInfo,
+  getResponsiveTitleSizeClass,
+} from '../../lib/libraryBranding';
 import { Printer, CheckCircle, BookMarked } from 'lucide-react';
 
 interface ReceiptModalProps {
@@ -16,8 +23,19 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   fine,
 }) => {
   const { settings } = useApp();
+  const { currentLibrary } = useTenant();
 
   if (!fine) return null;
+
+  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
+  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
+  const contact = getLibraryContactInfo(settings, currentLibrary);
+  const contactLine = [
+    contact.phone ? `Tel: ${contact.phone}` : '',
+    contact.email ? `Email: ${contact.email}` : '',
+  ]
+    .filter(Boolean)
+    .join(' • ');
 
   const handlePrint = () => {
     window.print();
@@ -33,10 +51,22 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             <div className="inline-flex p-2 rounded-xl bg-indigo-50 text-indigo-700 mb-1">
               <BookMarked className="w-6 h-6" />
             </div>
-            <h2 className="text-base font-extrabold text-slate-900">{settings.institutionName}</h2>
-            <h3 className="text-xs font-bold text-indigo-600">{settings.libraryName}</h3>
-            <p className="text-[10px] text-slate-400 mt-1">{settings.address}</p>
-            <p className="text-[10px] text-slate-400">Tel: {settings.phone} • Email: {settings.email}</p>
+            {fullLibraryName && (
+              <h2 className={`font-extrabold text-slate-900 ${getResponsiveTitleSizeClass(fullLibraryName, 'receipt')}`}>
+                {fullLibraryName}
+              </h2>
+            )}
+            {librarySubtitle && (
+              <h3 className="text-xs font-bold text-indigo-600 mt-0.5 break-words whitespace-normal">
+                {librarySubtitle}
+              </h3>
+            )}
+            {contact.address && (
+              <p className="text-[10px] text-slate-400 mt-1 break-words whitespace-normal">{contact.address}</p>
+            )}
+            {contactLine && (
+              <p className="text-[10px] text-slate-400 break-words whitespace-normal">{contactLine}</p>
+            )}
           </div>
 
           {/* Receipt Meta */}

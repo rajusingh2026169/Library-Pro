@@ -73,6 +73,14 @@ import {
   isValidUpiId,
   normalizeUpiId,
 } from '../../lib/upi';
+import {
+  drawWrappedLibraryNameOnCanvas,
+  getFullLibraryName,
+  getLibraryContactInfo,
+  getLibraryFilenamePrefix,
+  getLibrarySubtitle,
+  getResponsiveTitleSizeClass,
+} from '../../lib/libraryBranding';
 
 type PortalTab =
   | 'dashboard'
@@ -102,7 +110,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
   const [activeTab, setActiveTab] = useState<PortalTab>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const [libraryName, setLibraryName] = useState(portalAccount.libraryName || 'LibraryPro');
+  const [libraryName, setLibraryName] = useState(portalAccount.libraryName || '');
   const [libraryCode, setLibraryCode] = useState(portalAccount.libraryCode || '');
   const [librarySettings, setLibrarySettings] = useState<LibrarySettings | null>(null);
   const [student, setStudent] = useState<RRStudent | null>(null);
@@ -174,8 +182,8 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
         const libSnap = await getDoc(doc(firestore, 'libraries', libId));
         if (libSnap.exists()) {
           const data = libSnap.data() as any;
-          setLibraryName(data.name || libraryName);
-          setLibraryCode(data.code || libraryCode);
+          if (data.name) setLibraryName(String(data.name));
+          if (data.code) setLibraryCode(String(data.code));
         }
       } catch {
         // ignore
@@ -350,10 +358,38 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
     [student?.joiningDate, student?.expiryDate]
   );
 
+  const fullLibraryName = useMemo(
+    () =>
+      getFullLibraryName(
+        { id: portalAccount.libraryId, name: libraryName },
+        librarySettings
+      ),
+    [portalAccount.libraryId, libraryName, librarySettings]
+  );
+
+  const librarySubtitle = useMemo(
+    () =>
+      getLibrarySubtitle(
+        fullLibraryName,
+        librarySettings,
+        { id: portalAccount.libraryId, name: libraryName }
+      ),
+    [fullLibraryName, librarySettings, portalAccount.libraryId, libraryName]
+  );
+
+  const libraryContact = useMemo(
+    () =>
+      getLibraryContactInfo(librarySettings, {
+        id: portalAccount.libraryId,
+        code: libraryCode,
+      }),
+    [librarySettings, portalAccount.libraryId, libraryCode]
+  );
+
   const libraryPayeeName = useMemo(() => {
     const custom = librarySettings?.upiPayeeName?.trim();
-    return (custom || libraryName || 'LibraryPro').slice(0, 100);
-  }, [librarySettings?.upiPayeeName, libraryName]);
+    return (custom || fullLibraryName || 'Library').slice(0, 100);
+  }, [librarySettings?.upiPayeeName, fullLibraryName]);
 
   const pendingUpiSubmissions = useMemo(
     () => upiSubmissions.filter((u) => u.status === 'pending_verification'),
@@ -668,39 +704,48 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
 
       ctx.fillStyle = '#1e1b4b';
-      ctx.fillRect(8, 8, canvas.width - 16, 100);
-      ctx.fillStyle = '#a5b4fc';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(libraryName.toUpperCase(), 32, 46);
+      ctx.fillRect(8, 8, canvas.width - 16, 128);
+      const headerResult = drawWrappedLibraryNameOnCanvas(ctx, fullLibraryName || '', {
+        x: 32,
+        y: 36,
+        maxWidth: canvas.width - 64,
+        maxLines: 3,
+        initialFontSize: 18,
+        minFontSize: 11,
+        color: '#c7d2fe',
+        weight: 'bold',
+      });
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 28px sans-serif';
-      ctx.fillText('STUDENT IDENTITY CARD', 32, 84);
+      ctx.font = 'bold 26px sans-serif';
+      const subtitleY = Math.min(118, Math.max(88, headerResult.bottomY + 34));
+      ctx.fillText('STUDENT IDENTITY CARD', 32, subtitleY);
 
       ctx.fillStyle = '#0f172a';
       ctx.font = 'bold 26px sans-serif';
-      ctx.fillText(student.name, 32, 165);
+      ctx.fillText(student.name, 32, 182);
       ctx.fillStyle = '#4338ca';
       ctx.font = 'bold 18px monospace';
-      ctx.fillText(`ID: ${student.studentId}`, 32, 200);
+      ctx.fillText(`ID: ${student.studentId}`, 32, 214);
 
       ctx.fillStyle = '#334155';
       ctx.font = '16px sans-serif';
-      ctx.fillText(`Plan: ${student.planName}`, 32, 245);
-      ctx.fillText(`Seat: ${student.allottedSeatNumber || 'Unassigned'}`, 32, 278);
-      ctx.fillText(`Mobile: ${student.mobile}`, 32, 311);
-      ctx.fillText(`Valid Upto: ${student.expiryDate}`, 32, 344);
-      ctx.fillText(`Status: ${student.status.toUpperCase()}`, 32, 377);
+      ctx.fillText(`Plan: ${student.planName}`, 32, 256);
+      ctx.fillText(`Seat: ${student.allottedSeatNumber || 'Unassigned'}`, 32, 288);
+      ctx.fillText(`Mobile: ${student.mobile}`, 32, 320);
+      ctx.fillText(`Valid Upto: ${student.expiryDate}`, 32, 352);
+      ctx.fillText(`Status: ${student.status.toUpperCase()}`, 32, 384);
 
       const img = new Image();
       img.onload = () => {
-        ctx.drawImage(img, 490, 145, 195, 195);
+        ctx.drawImage(img, 490, 160, 195, 195);
         ctx.fillStyle = '#64748b';
         ctx.font = 'bold 13px monospace';
-        ctx.fillText(student.studentId, 520, 365);
+        ctx.fillText(student.studentId, 520, 378);
 
+        const safePrefix = getLibraryFilenamePrefix(fullLibraryName, libraryCode);
         const a = document.createElement('a');
         a.href = canvas.toDataURL('image/png');
-        a.download = `ID-${student.studentId}.png`;
+        a.download = `${safePrefix}_ID-${student.studentId}.png`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -1700,8 +1745,8 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                                   type="button"
                                   onClick={() =>
                                     downloadVerifiedReceiptFile({
-                                      libraryName,
-                                      libraryCode,
+                                      libraryName: fullLibraryName,
+                                      libraryCode: libraryContact.branchCode || libraryCode,
                                       payment: p,
                                     })
                                   }
@@ -1829,10 +1874,22 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
           <div className="flex flex-col items-center gap-4">
             <div className="w-full max-w-[400px] bg-white rounded-2xl border-2 border-indigo-600 shadow-lg overflow-hidden">
               <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white px-5 py-4 text-center">
-                <span className="text-[10px] tracking-widest uppercase font-bold text-indigo-300">
-                  {libraryName}
-                </span>
-                <h3 className="text-base font-black mt-0.5">DIGITAL STUDENT ID CARD</h3>
+                {fullLibraryName && (
+                  <span
+                    className={`tracking-wider uppercase font-extrabold text-indigo-200 block ${getResponsiveTitleSizeClass(
+                      fullLibraryName,
+                      'card'
+                    )}`}
+                  >
+                    {fullLibraryName}
+                  </span>
+                )}
+                {librarySubtitle && (
+                  <span className="text-[9px] font-semibold text-indigo-300/90 block mt-0.5 break-words whitespace-normal">
+                    {librarySubtitle}
+                  </span>
+                )}
+                <h3 className="text-base font-black mt-1">DIGITAL STUDENT ID CARD</h3>
               </div>
               <div className="p-5 flex flex-col items-center text-center gap-3">
                 {student.photoUrl ? (
@@ -2450,17 +2507,31 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       {receiptModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-sm font-black text-slate-900">{libraryName}</h3>
-                <p className="text-[11px] text-slate-500 font-mono">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="min-w-0 flex-1">
+                {fullLibraryName && (
+                  <h3 className={`font-black text-slate-900 ${getResponsiveTitleSizeClass(fullLibraryName, 'receipt')}`}>
+                    {fullLibraryName}
+                  </h3>
+                )}
+                {librarySubtitle && (
+                  <p className="text-[11px] font-semibold text-indigo-700 mt-0.5 break-words whitespace-normal">
+                    {librarySubtitle}
+                  </p>
+                )}
+                {(libraryContact.address || libraryContact.phone) && (
+                  <p className="text-[10px] text-slate-500 mt-0.5 break-words whitespace-normal">
+                    {[libraryContact.address, libraryContact.phone].filter(Boolean).join(' • ')}
+                  </p>
+                )}
+                <p className="text-[11px] text-slate-500 font-mono mt-1">
                   Receipt #{receiptModal.receiptNumber}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setReceiptModal(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer print:hidden"
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer print:hidden shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2513,8 +2584,8 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                 type="button"
                 onClick={() =>
                   downloadVerifiedReceiptFile({
-                    libraryName,
-                    libraryCode,
+                    libraryName: fullLibraryName,
+                    libraryCode: libraryContact.branchCode || libraryCode,
                     payment: receiptModal,
                   })
                 }

@@ -33,6 +33,11 @@ import { useTenant } from '../../context/TenantContext';
 import { useApp } from '../../context/AppContext';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import {
+  getFullLibraryName,
+  getLibraryFilenamePrefix,
+  drawWrappedLibraryHeaderPdf,
+} from '../../lib/libraryBranding';
+import {
   BookCategory,
   DataTransferEntity,
   DataTransferFormat,
@@ -391,7 +396,13 @@ export const ExcelImportExportView: React.FC = () => {
     wsGuide['!cols'] = cfg.headers.map(() => ({ wch: 28 }));
     XLSX.utils.book_append_sheet(wb, wsGuide, 'Format_Guide');
 
-    XLSX.writeFile(wb, `LibraryPro_${entity}_Template.xlsx`);
+    const fullLibName = getFullLibraryName(currentLibrary, settings);
+    const safePrefix = getLibraryFilenamePrefix(fullLibName, currentLibrary?.code);
+    wb.Props = {
+      Title: `${fullLibName || 'Library'} - ${entity} Import Template`,
+      Author: fullLibName || 'Registered Library',
+    };
+    XLSX.writeFile(wb, `${safePrefix}_${entity}_Template.xlsx`);
     addToast({
       type: 'success',
       title: isHindi ? 'टेम्पलेट डाउनलोड हो गया' : 'Template Downloaded',
@@ -1276,8 +1287,10 @@ export const ExcelImportExportView: React.FC = () => {
 
     setIsExporting(true);
     const stamp = new Date().toISOString().split('T')[0];
-    const safeLib = (currentLibrary?.code || 'LibraryPro').replace(/[^a-zA-Z0-9_-]/g, '');
+    const fullLibName = getFullLibraryName(currentLibrary, settings);
+    const safeLib = getLibraryFilenamePrefix(fullLibName, currentLibrary?.code);
     const fileName = `${safeLib}_${exportDataset}_${stamp}.${format}`;
+    const reportLabel = EXPORT_OPTIONS.find((e) => e.id === exportDataset)?.label || exportDataset;
 
     try {
       const dataObjects = activeRows.map((r) => {
@@ -1290,20 +1303,26 @@ export const ExcelImportExportView: React.FC = () => {
 
       if (format === 'xlsx' || format === 'csv') {
         const wb = XLSX.utils.book_new();
+        wb.Props = {
+          Title: `${fullLibName || 'Library'} - ${reportLabel}`,
+          Author: fullLibName || 'Registered Library',
+        };
         const ws = XLSX.utils.json_to_sheet(dataObjects, { header: exportView.headers });
         ws['!cols'] = exportView.headers.map((h) => ({ wch: Math.max(14, h.length + 4) }));
         XLSX.utils.book_append_sheet(wb, ws, exportDataset.slice(0, 31));
         XLSX.writeFile(wb, fileName, { bookType: format === 'csv' ? 'csv' : 'xlsx' });
       } else {
         const docPdf = new jsPDF({ orientation: exportView.headers.length > 7 ? 'landscape' : 'portrait' });
-        docPdf.setFontSize(14);
-        docPdf.text(`${currentLibrary?.name || 'LibraryPro'} — ${EXPORT_OPTIONS.find((e) => e.id === exportDataset)?.label || exportDataset}`, 14, 15);
-        docPdf.setFontSize(9);
-        docPdf.setTextColor(100);
-        docPdf.text(`Generated: ${new Date().toLocaleString('en-IN')} | Records: ${activeRows.length}`, 14, 21);
+        const tableStartY = drawWrappedLibraryHeaderPdf(docPdf, {
+          libraryName: fullLibName,
+          reportTitle: reportLabel,
+          subtitle: `Generated: ${new Date().toLocaleString('en-IN')} | Records: ${activeRows.length}`,
+          marginX: 14,
+          startY: 14,
+        });
 
         autoTable(docPdf, {
-          startY: 26,
+          startY: tableStartY,
           head: [exportView.headers],
           body: activeRows.map((r) => exportView.headers.map((h) => String(r.cells[h] ?? ''))),
           styles: { fontSize: 7.5, cellPadding: 2 },

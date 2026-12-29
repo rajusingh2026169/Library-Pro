@@ -20,7 +20,14 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useTenant } from '../../context/TenantContext';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
+import {
+  getFullLibraryName,
+  getLibrarySubtitle,
+  getLibraryContactInfo,
+  getResponsiveTitleSizeClass,
+} from '../../lib/libraryBranding';
 
 export type ReportType = 'circulation' | 'inventory' | 'overdue' | 'members' | 'fines' | 'reading_room';
 
@@ -38,8 +45,21 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
   dateFilter,
 }) => {
   const { books, members, loans, fines, settings, currentUser, language } = useApp();
+  const { currentLibrary } = useTenant();
   const { students, seats, plans, payments } = useReadingRoom();
   const isHindi = language === 'hi';
+
+  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
+  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
+  const contact = getLibraryContactInfo(settings, currentLibrary);
+  const contactLine = [
+    contact.address,
+    contact.email,
+    contact.phone,
+    contact.branchCode ? `Branch: ${contact.branchCode}` : '',
+  ]
+    .filter(Boolean)
+    .join(' • ');
 
   // Configurable options for the printable PDF
   const defaultTitle = () => {
@@ -62,8 +82,8 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
   const [customTitle, setCustomTitle] = useState(defaultTitle());
   const [remarksNote, setRemarksNote] = useState(
     isHindi
-      ? 'यह रिपोर्ट लाइब्रेरी मैनेजमेंट सिस्टम द्वारा सत्यापित डेटा से तैयार की गई है। किसी भी विसंगति के लिए 7 कार्य दिवसों के भीतर संपर्क करें।'
-      : 'This official report is extracted from the LibraryPro management database. All verified records comply with standard circulation guidelines.'
+      ? 'यह रिपोर्ट सत्यापित पुस्तकालय डेटाबेस से तैयार की गई है। किसी भी विसंगति के लिए 7 कार्य दिवसों के भीतर संपर्क करें।'
+      : `This official report is extracted from the verified records of ${fullLibraryName || 'this registered library'}. All verified records comply with standard circulation guidelines.`
   );
   const [includeSignatures, setIncludeSignatures] = useState(true);
   const [includeKpis, setIncludeKpis] = useState(true);
@@ -218,17 +238,27 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
                 <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center font-black text-xl shrink-0 print:border print:border-slate-800">
                   <Building2 className="w-5 h-5 sm:w-6 sm:h-6" />
                 </div>
-                <div className="min-w-0">
-                  <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight uppercase leading-tight break-words">
-                    {settings.institutionName || 'CENTRAL HIGHER EDUCATION & ACADEMIC INSTITUTION'}
-                  </h1>
-                  <h2 className="text-xs sm:text-sm font-bold text-indigo-800 tracking-wide mt-0.5">
-                    {settings.libraryName || 'CENTRAL LIBRARY & LEARNING RESOURCE CENTER'}
-                  </h2>
-                  <p className="text-[11px] text-slate-500 mt-1 break-words">
-                    {settings.address || 'Knowledge Campus, University Road'} • {settings.email} • {settings.phone}
-                    {settings.branchCode && ` • Branch: ${settings.branchCode}`}
-                  </p>
+                <div className="min-w-0 flex-1">
+                  {fullLibraryName && (
+                    <h1
+                      className={`font-black text-slate-900 tracking-tight uppercase ${getResponsiveTitleSizeClass(
+                        fullLibraryName,
+                        'report'
+                      )}`}
+                    >
+                      {fullLibraryName}
+                    </h1>
+                  )}
+                  {librarySubtitle && (
+                    <h2 className="text-xs sm:text-sm font-bold text-indigo-800 tracking-wide mt-0.5 break-words whitespace-normal">
+                      {librarySubtitle}
+                    </h2>
+                  )}
+                  {contactLine && (
+                    <p className="text-[11px] text-slate-500 mt-1 break-words whitespace-normal">
+                      {contactLine}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -893,12 +923,12 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
           )}
 
           {/* Document Footer */}
-          <div className="mt-8 pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-[9px] text-slate-400 print:break-inside-avoid">
-            <span>
-              {settings.libraryName || 'LibraryPro Management System'} • Institutional Compliance Copy • Ref:{' '}
+          <div className="mt-8 pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-[9px] text-slate-400 print:break-inside-avoid">
+            <span className="break-words whitespace-normal text-center sm:text-left">
+              {fullLibraryName || 'Official Library Record'} • Institutional Compliance Copy • Ref:{' '}
               {documentRefNumber}
             </span>
-            <span>
+            <span className="shrink-0">
               Generated on {new Date().toLocaleDateString()} {new Date().toLocaleTimeString()}
             </span>
           </div>
