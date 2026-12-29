@@ -11,8 +11,10 @@ import {
   Sliders,
   ShieldCheck,
   CheckCircle,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { SeatLayoutView } from './SeatLayoutView';
+import { SeatSwapRequestsView } from './SeatSwapRequestsView';
 import { StudentDirectoryView } from './StudentDirectoryView';
 import { AttendanceTrackerView } from './AttendanceTrackerView';
 import { ReadingRoomReportsView } from './ReadingRoomReportsView';
@@ -23,11 +25,14 @@ import { FeeCollectionModal } from './FeeCollectionModal';
 import { PlanManagementModal } from './PlanManagementModal';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import { useApp } from '../../context/AppContext';
-import { RRStudent, RRPayment } from '../../types/readingRoom';
+import { useTenant } from '../../context/TenantContext';
+import { firestore, collection, query, where, onSnapshot } from '../../services/firebase';
+import { RRStudent, RRPayment, SeatSwapRequest } from '../../types/readingRoom';
 
 export type ReadingRoomTab = 'seats' | 'students' | 'attendance' | 'reports';
 export type ReadingRoomSection = 'management' | 'seats';
 type ManagementSubTab = 'attendance' | 'students' | 'reports';
+type SeatSubTab = 'layout' | 'swaps';
 
 interface ReadingRoomMainViewProps {
   initialTab?: ReadingRoomTab;
@@ -42,6 +47,7 @@ export const ReadingRoomMainView: React.FC<ReadingRoomMainViewProps> = ({
 }) => {
   const { metrics } = useReadingRoom();
   const { language } = useApp();
+  const { currentLibraryId } = useTenant();
   const isHindi = language === 'hi';
 
   const deriveSection = (): ReadingRoomSection => {
@@ -59,6 +65,41 @@ export const ReadingRoomMainView: React.FC<ReadingRoomMainViewProps> = ({
 
   const [activeSection, setActiveSection] = useState<ReadingRoomSection>(deriveSection);
   const [activeSubTab, setActiveSubTab] = useState<ManagementSubTab>(deriveManagementTab);
+  const [activeSeatSubTab, setActiveSeatSubTab] = useState<SeatSubTab>('layout');
+  const [swapRequests, setSwapRequests] = useState<SeatSwapRequest[]>([]);
+  const [loadingSwaps, setLoadingSwaps] = useState(true);
+
+  // Live subscription to tenant-isolated seat swap requests
+  React.useEffect(() => {
+    if (!currentLibraryId) {
+      setSwapRequests([]);
+      setLoadingSwaps(false);
+      return;
+    }
+    setLoadingSwaps(true);
+    const unsub = onSnapshot(
+      query(
+        collection(firestore, 'seat_swap_requests'),
+        where('libraryId', '==', currentLibraryId)
+      ),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...(d.data() as SeatSwapRequest), id: d.id }));
+        list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        setSwapRequests(list);
+        setLoadingSwaps(false);
+      },
+      () => {
+        setSwapRequests([]);
+        setLoadingSwaps(false);
+      }
+    );
+    return () => unsub();
+  }, [currentLibraryId]);
+
+  const pendingSwapCount = React.useMemo(
+    () => swapRequests.filter((r) => r.status === 'pending').length,
+    [swapRequests]
+  );
 
   React.useEffect(() => {
     if (initialSection) {
@@ -137,8 +178,11 @@ export const ReadingRoomMainView: React.FC<ReadingRoomMainViewProps> = ({
         ? 'सीट फ्लोर प्लान, खाली/भरी सीटें, आवंटन व स्थिति'
         : 'Seat Floor Plan, available/occupied seats, allocation & status',
       icon: Armchair,
-      badge: `${metrics.occupiedSeats}/${metrics.totalSeats}`,
-      badgeClass: 'bg-emerald-100 text-emerald-800',
+      badge:
+        pendingSwapCount > 0
+          ? `${metrics.occupiedSeats}/${metrics.totalSeats} • ${pendingSwapCount} Swap`
+          : `${metrics.occupiedSeats}/${metrics.totalSeats}`,
+      badgeClass: pendingSwapCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800',
     },
   ];
 
@@ -323,11 +367,65 @@ export const ReadingRoomMainView: React.FC<ReadingRoomMainViewProps> = ({
           </div>
         </div>
       ) : (
-        <SeatLayoutView
-          onOpenAdmissionWithSeat={(seatId) => handleOpenAdmission(seatId)}
-          onOpenStudentIdCard={(student) => setViewingIdCardStudent(student)}
-          onOpenCollectFee={(student) => handleOpenFeeModal(student)}
-        />
+        <div className="space-y-4 min-w-0">
+          {/* Seat Management Sub-Tabs */}
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActiveSeatSubTab('layout')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                activeSeatSubTab === 'layout'
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200/60'
+              }`}
+            >
+              <Armchair className="w-4 h-4 shrink-0" />
+              <span>{isHindi ? 'सीट फ्लोर प्लान (Floor Plan)' : 'Seat Floor Plan'}</span>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  activeSeatSubTab === 'layout'
+                    ? 'bg-indigo-700 text-white'
+                    : 'bg-emerald-100 text-emerald-800'
+                }`}
+              >
+                {metrics.occupiedSeats}/{metrics.totalSeats}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSeatSubTab('swaps')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                activeSeatSubTab === 'swaps'
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200/60'
+              }`}
+            >
+              <ArrowLeftRight className="w-4 h-4 shrink-0" />
+              <span>{isHindi ? 'सीट स्वैप अनुरोध (Swap Requests)' : 'Seat Swap Requests'}</span>
+              {pendingSwapCount > 0 && (
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    activeSeatSubTab === 'swaps'
+                      ? 'bg-amber-400 text-slate-900'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {pendingSwapCount} Pending
+                </span>
+              )}
+            </button>
+          </div>
+
+          {activeSeatSubTab === 'layout' ? (
+            <SeatLayoutView
+              onOpenAdmissionWithSeat={(seatId) => handleOpenAdmission(seatId)}
+              onOpenStudentIdCard={(student) => setViewingIdCardStudent(student)}
+              onOpenCollectFee={(student) => handleOpenFeeModal(student)}
+            />
+          ) : (
+            <SeatSwapRequestsView requests={swapRequests} isLoading={loadingSwaps} />
+          )}
+        </div>
       )}
 
       {/* Modals */}

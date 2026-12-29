@@ -216,6 +216,26 @@ export const StudentPortalAdminView: React.FC = () => {
       return;
     }
 
+    const existingForStudent = accounts.find((a) => a.studentDocId === provisioningStudent.id);
+    if (existingForStudent) {
+      addToast({
+        type: 'warning',
+        title: 'Account Already Exists',
+        message: `${provisioningStudent.name} already has a Student Portal login (${existingForStudent.email}). Manage or reactivate it from the list instead.`,
+      });
+      return;
+    }
+
+    const existingForEmail = accounts.find((a) => (a.email || '').trim().toLowerCase() === finalEmail);
+    if (existingForEmail) {
+      addToast({
+        type: 'error',
+        title: 'Duplicate Email',
+        message: `Another student portal account (${existingForEmail.studentName}) is already using ${finalEmail}.`,
+      });
+      return;
+    }
+
     setSaving(true);
     try {
       const authRes = await provisionFirebaseAuthUser(finalEmail, tempPassword, provisioningStudent.name);

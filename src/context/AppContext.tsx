@@ -115,7 +115,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const { currentLibraryId, currentLibrary, isSuperAdmin, tenantAccess } = useTenant();
+  const { currentLibraryId, currentLibrary, isSuperAdmin, userAccountRole, tenantAccess } = useTenant();
 
   const [books, setBooks] = useState<Book[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -139,19 +139,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [currentUserId, setCurrentUserId] = useState<string>(() => StorageService.getCurrentUserId());
 
   const currentUser = useMemo<LibraryUser>(() => {
+    const authUid = auth.currentUser?.uid;
     const authEmail = auth.currentUser?.email?.toLowerCase();
-    const found = users.find((u) => u.id === currentUserId || (authEmail && u.email?.toLowerCase() === authEmail));
+    const found =
+      (authUid ? users.find((u) => u.id === authUid) : undefined) ||
+      (authEmail ? users.find((u) => u.email?.toLowerCase() === authEmail) : undefined) ||
+      (!authUid ? users.find((u) => u.id === currentUserId) : undefined);
     if (found) return found;
+    const fallbackRole: Role = isSuperAdmin
+      ? 'SUPER_ADMIN'
+      : userAccountRole === 'LIBRARIAN' || userAccountRole === 'ASSISTANT' || userAccountRole === 'OWNER'
+      ? (userAccountRole as Role)
+      : 'OWNER';
     return {
-      id: auth.currentUser?.uid || 'user_active',
+      id: authUid || 'user_active',
       libraryId: currentLibraryId || '',
       email: auth.currentUser?.email || '',
-      displayName: auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Library Owner',
-      role: (isSuperAdmin ? 'SUPER_ADMIN' : 'OWNER') as Role,
+      displayName: auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Library User',
+      role: fallbackRole,
       status: 'active' as const,
       createdAt: new Date().toISOString(),
     };
-  }, [users, currentUserId, currentLibraryId, isSuperAdmin]);
+  }, [users, currentUserId, currentLibraryId, isSuperAdmin, userAccountRole]);
 
   // Tenant-scoped Firestore synchronization filtered strictly by currentLibraryId
   useEffect(() => {

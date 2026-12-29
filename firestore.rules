@@ -412,10 +412,7 @@ service cloud.firestore {
       allow read: if isSuperAdmin() || (
         isSignedIn() && (
           belongsToLibrary(resource.data.libraryId) ||
-          (
-            isActiveStudentOfLibrary(resource.data.libraryId) &&
-            resource.data.currentStudentId == getStudentPortalData().studentDocId
-          )
+          isActiveStudentOfLibrary(resource.data.libraryId)
         )
       );
       allow create: if isSuperAdmin() || (
@@ -859,6 +856,143 @@ service cloud.firestore {
         )
       );
       allow delete: if isValidId(paymentId) && isSuperAdmin();
+    }
+
+    // ---- 23. Student Seat Swap Requests ----
+    function isSeatVacantForSwap(libId, seatId) {
+      let seatPath = /databases/$(database)/documents/rr_seats/$(seatId);
+      return exists(seatPath) &&
+        get(seatPath).data.libraryId == libId &&
+        get(seatPath).data.status == 'available' &&
+        (!('currentStudentId' in get(seatPath).data) ||
+          get(seatPath).data.currentStudentId == null ||
+          get(seatPath).data.currentStudentId == '');
+    }
+
+    function isSeatHeldByStudent(libId, seatId, stuDocId) {
+      let seatPath = /databases/$(database)/documents/rr_seats/$(seatId);
+      return exists(seatPath) &&
+        get(seatPath).data.libraryId == libId &&
+        get(seatPath).data.status == 'occupied' &&
+        get(seatPath).data.currentStudentId == stuDocId;
+    }
+
+    function isValidSeatSwapCreate(data, requestId) {
+      let libId = data.libraryId;
+      let stuDocId = getStudentPortalData().studentDocId;
+      let stuPath = /databases/$(database)/documents/rr_students/$(stuDocId);
+      return data.keys().hasOnly([
+          'id', 'libraryId', 'swapType',
+          'requesterAuthUid', 'requesterStudentDocId', 'requesterStudentCode', 'requesterStudentName',
+          'currentSeatId', 'currentSeatNumber',
+          'requestedSeatId', 'requestedSeatNumber',
+          'targetStudentDocId', 'targetStudentCode', 'targetStudentName',
+          'peerConsentStatus', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == requestId &&
+        hasValidId(libId) &&
+        isActiveStudentOfLibrary(libId) &&
+        exists(stuPath) &&
+        get(stuPath).data.libraryId == libId &&
+        get(stuPath).data.status == 'active' &&
+        data.swapType in ['vacant', 'direct'] &&
+        data.requesterAuthUid == request.auth.uid &&
+        data.requesterStudentDocId == stuDocId &&
+        data.requesterStudentCode is string &&
+        data.requesterStudentCode.size() <= 64 &&
+        data.requesterStudentName is string &&
+        data.requesterStudentName.size() > 0 &&
+        data.requesterStudentName.size() <= 120 &&
+        hasValidId(data.requestedSeatId) &&
+        data.requestedSeatNumber is string &&
+        data.requestedSeatNumber.size() > 0 &&
+        data.requestedSeatNumber.size() <= 40 &&
+        (!('currentSeatId' in data) || (data.currentSeatId is string && data.currentSeatId.size() <= 128)) &&
+        (!('currentSeatNumber' in data) || (data.currentSeatNumber is string && data.currentSeatNumber.size() <= 40)) &&
+        (!('targetStudentCode' in data) || (data.targetStudentCode is string && data.targetStudentCode.size() <= 64)) &&
+        (!('targetStudentName' in data) || (data.targetStudentName is string && data.targetStudentName.size() <= 120)) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 400)) &&
+        data.status == 'pending' &&
+        data.createdAt is string &&
+        data.createdAt.size() <= 40 &&
+        data.updatedAt is string &&
+        data.updatedAt.size() <= 40 &&
+        (
+          (
+            data.swapType == 'vacant' &&
+            data.peerConsentStatus == 'not_required' &&
+            (!('targetStudentDocId' in data) || data.targetStudentDocId == '') &&
+            (!('currentSeatId' in data) || data.currentSeatId != data.requestedSeatId) &&
+            isSeatVacantForSwap(libId, data.requestedSeatId)
+          ) || (
+            data.swapType == 'direct' &&
+            data.peerConsentStatus == 'pending' &&
+            hasValidId(data.currentSeatId) &&
+            data.currentSeatId != data.requestedSeatId &&
+            hasValidId(data.targetStudentDocId) &&
+            data.targetStudentDocId != stuDocId &&
+            isSeatHeldByStudent(libId, data.currentSeatId, stuDocId) &&
+            isSeatHeldByStudent(libId, data.requestedSeatId, data.targetStudentDocId)
+          )
+        );
+    }
+
+    match /seat_swap_requests/{requestId} {
+      allow read: if isValidId(requestId) && (
+        isSuperAdmin() ||
+        isLibraryStaff(resource.data.libraryId) ||
+        (
+          isActiveStudentOfLibrary(resource.data.libraryId) && (
+            resource.data.requesterAuthUid == request.auth.uid ||
+            resource.data.requesterStudentDocId == getStudentPortalData().studentDocId ||
+            resource.data.targetStudentDocId == getStudentPortalData().studentDocId
+          )
+        )
+      );
+      allow create: if isValidId(requestId) && isValidSeatSwapCreate(request.resource.data, requestId);
+      allow update: if isValidId(requestId) && (
+        isSuperAdmin() || (
+          resource.data.status == 'pending' && (
+            (
+              canTenantWrite(resource.data.libraryId) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'reviewNote', 'reviewedBy', 'reviewedByUid', 'reviewedAt', 'updatedAt'
+              ]) &&
+              request.resource.data.status in ['approved', 'rejected'] &&
+              request.resource.data.reviewedByUid == request.auth.uid &&
+              (!('reviewNote' in request.resource.data) || (request.resource.data.reviewNote is string && request.resource.data.reviewNote.size() <= 400)) &&
+              (!('reviewedBy' in request.resource.data) || (request.resource.data.reviewedBy is string && request.resource.data.reviewedBy.size() <= 120)) &&
+              (
+                request.resource.data.status == 'rejected' ||
+                resource.data.swapType == 'vacant' ||
+                resource.data.peerConsentStatus == 'accepted'
+              )
+            ) || (
+              isActiveStudentOfLibrary(resource.data.libraryId) &&
+              resource.data.swapType == 'direct' &&
+              resource.data.targetStudentDocId == getStudentPortalData().studentDocId &&
+              resource.data.peerConsentStatus == 'pending' &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'peerConsentStatus', 'peerConsentAt', 'peerConsentByUid', 'peerConsentNote', 'updatedAt'
+              ]) &&
+              request.resource.data.peerConsentStatus in ['accepted', 'declined'] &&
+              request.resource.data.peerConsentByUid == request.auth.uid &&
+              (!('peerConsentNote' in request.resource.data) || (request.resource.data.peerConsentNote is string && request.resource.data.peerConsentNote.size() <= 300))
+            ) || (
+              isActiveStudentOfLibrary(resource.data.libraryId) &&
+              resource.data.requesterAuthUid == request.auth.uid &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+              request.resource.data.status == 'cancelled'
+            )
+          )
+        )
+      );
+      allow delete: if isValidId(requestId) && (
+        isSuperAdmin() || (
+          isLibraryOwner(resource.data.libraryId) &&
+          isLibraryAccountActive(resource.data.libraryId)
+        )
+      );
     }
 
     // ---- Default Deny ----

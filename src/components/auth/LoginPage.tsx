@@ -17,6 +17,7 @@ import {
   Phone,
   MapPin,
   GraduationCap,
+  IdCard,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTenant } from '../../context/TenantContext';
@@ -35,7 +36,8 @@ interface LoginPageProps {
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const {
-    signInWithEmail,
+    signInWithEmailUnified,
+    verifyStudentPortalLogin,
     signUpWithEmail,
     commitAuthUser,
     signInWithGoogle,
@@ -45,8 +47,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
   const { registerLibrary, subscriptionPlans } = useTenant();
 
-  const [mode, setMode] = useState<'signin' | 'register_library' | 'student_login' | 'forgot'>('signin');
-  const [studentLoginMethod, setStudentLoginMethod] = useState<'email' | 'mobile'>('mobile');
+  const [mode, setMode] = useState<'signin' | 'register_library' | 'forgot'>('signin');
+  const [signInAs, setSignInAs] = useState<'staff' | 'student'>('staff');
+  const [studentLoginMethod, setStudentLoginMethod] = useState<'email_id' | 'mobile'>('email_id');
+  const [studentIdInput, setStudentIdInput] = useState('');
   const [studentMobile, setStudentMobile] = useState('');
   const [studentLibraryCode, setStudentLibraryCode] = useState('');
   const [email, setEmail] = useState('');
@@ -94,38 +98,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
     setIsLoading(true);
     try {
-      try {
-        await signInWithEmail(normalizedEmail, password);
-      } catch (signInErr: any) {
-        const isCredentialFailure =
-          signInErr?.code === 'auth/user-not-found' ||
-          signInErr?.code === 'auth/invalid-credential';
-
-        if (!isCredentialFailure) {
-          throw signInErr;
-        }
-
-        // Case 1: Super Admin first-time sign-in with designated credentials
-        if (normalizedEmail === 'admin@librarypro.com') {
-          if (password === 'Librarypro@2026') {
-            try {
-              await signUpWithEmail(normalizedEmail, password, 'Super Administrator');
-            } catch (signUpErr: any) {
-              if (signUpErr?.code === 'auth/email-already-in-use') {
-                throw new Error(
-                  isHindi
-                    ? 'Super Admin (admin@librarypro.com) खाता पहले से किसी अन्य पासवर्ड के साथ मौजूद है। कृपया "पासवर्ड भूल गए?" से पासवर्ड रीसेट करें।'
-                    : 'The Super Admin (admin@librarypro.com) account already exists with a different password. Please use "Forgot password?" to reset it.'
-                );
-              }
-              throw signInErr;
-            }
-          } else {
-            throw signInErr;
-          }
-        } else {
-          throw signInErr;
-        }
+      const result = await signInWithEmailUnified(normalizedEmail, password);
+      if (result.requiresStudentId) {
+        setSignInAs('student');
+        setStudentLoginMethod('email_id');
+        setEmail(result.studentEmail || normalizedEmail);
+        setPassword('');
+        setSuccessMessage(
+          isHindi
+            ? 'छात्र खाता पहचान लिया गया! कृपया आगे बढ़ने के लिए अपना पंजीकृत ईमेल, लाइब्रेरी द्वारा दी गई Student ID और पासवर्ड दर्ज करें।'
+            : 'Student account detected! Please verify with your registered email, library-provided Student ID, and password to open your Student Portal.'
+        );
+        return;
       }
       onSuccess?.();
     } catch (err: any) {
@@ -147,13 +131,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
     }
 
     let loginEmail = '';
-    if (studentLoginMethod === 'email') {
+    const trimmedStudentId = studentIdInput.trim();
+    if (studentLoginMethod === 'email_id') {
       loginEmail = email.trim().toLowerCase();
       if (!loginEmail || !loginEmail.includes('@')) {
         setErrorMessage(
           isHindi
-            ? 'कृपया पंजीकृत छात्र ईमेल पता दर्ज करें।'
+            ? 'कृपया अपना पंजीकृत छात्र ईमेल पता दर्ज करें।'
             : 'Please enter your registered student email address.'
+        );
+        return;
+      }
+      if (!trimmedStudentId) {
+        setErrorMessage(
+          isHindi
+            ? 'कृपया अपनी लाइब्रेरी द्वारा दी गई Student ID दर्ज करें।'
+            : 'Please enter the Student ID provided by your registered library.'
         );
         return;
       }
@@ -173,7 +166,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
     setIsLoading(true);
     try {
-      await signInWithEmail(loginEmail, password);
+      await verifyStudentPortalLogin({
+        email: loginEmail,
+        studentId: studentLoginMethod === 'email_id' ? trimmedStudentId : '',
+        password,
+        isHindi,
+        skipEmailMatch: studentLoginMethod === 'mobile',
+      });
       onSuccess?.();
     } catch (err: any) {
       setErrorMessage(getFormattedErrorMessage(err, isHindi));
@@ -426,44 +425,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
               <p className="mt-2 text-xs font-bold text-slate-300">
                 {mode === 'register_library'
                   ? isHindi ? 'नया पुस्तकालय पंजीकरण' : 'Register Your Library'
-                  : mode === 'student_login'
-                  ? isHindi ? 'छात्र स्व-सेवा पोर्टल' : 'Student Self-Service Portal'
                   : mode === 'forgot'
                   ? isHindi ? 'पासवर्ड रीसेट' : 'Reset Your Password'
-                  : isHindi ? 'सुरक्षित डैशबोर्ड लॉगिन' : 'Sign in to Your Library'}
+                  : isHindi ? 'एकीकृत सुरक्षित लॉगिन' : 'Sign In to LibraryPro'}
               </p>
             </div>
-            {/* Header Tabs */}
-            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950 rounded-2xl mb-6 border border-slate-800/80">
+            {/* Header Tabs — Only Two Main Options: Sign In & Register Library */}
+            <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-950 rounded-2xl mb-6 border border-slate-800/80">
               <button
                 type="button"
                 onClick={() => {
                   setMode('signin');
                   clearMessages();
                 }}
-                className={`py-2 px-2 text-[11px] sm:text-xs font-bold rounded-xl transition cursor-pointer ${
-                  mode === 'signin'
+                className={`py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  mode === 'signin' || mode === 'forgot'
                     ? 'bg-indigo-600 text-white shadow-md'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {isHindi ? 'लॉगिन' : 'Staff Login'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('student_login');
-                  clearMessages();
-                }}
-                className={`py-2 px-2 text-[11px] sm:text-xs font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1 ${
-                  mode === 'student_login'
-                    ? 'bg-emerald-600 text-white shadow-md'
-                    : 'text-emerald-400 hover:text-emerald-300'
-                }`}
-              >
-                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                <span>{isHindi ? 'छात्र पोर्टल' : 'Student Portal'}</span>
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <span>{isHindi ? 'साइन इन' : 'Sign In'}</span>
               </button>
 
               <button
@@ -472,14 +454,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   setMode('register_library');
                   clearMessages();
                 }}
-                className={`py-2 px-2 text-[11px] sm:text-xs font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1 ${
+                className={`py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 ${
                   mode === 'register_library'
                     ? 'bg-indigo-600 text-white shadow-md'
                     : 'text-indigo-400 hover:text-indigo-300'
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{isHindi ? 'नया पुस्तकालय' : 'Register Library'}</span>
+                <span>{isHindi ? 'लाइब्रेरी रजिस्टर करें' : 'Register Library'}</span>
               </button>
             </div>
 
@@ -516,81 +498,285 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
               </div>
             )}
 
-            {/* TAB 1: Real Sign In */}
+            {/* TAB 1: Unified Sign In (Super Admin, Library Owner, Library Staff & Students) */}
             {mode === 'signin' && (
-              <form onSubmit={handleSignIn} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    {isHindi ? 'ईमेल पता' : 'Email Address'}
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="owner@library.com or your-email@example.com"
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition"
-                    />
-                  </div>
+              <div className="space-y-4">
+                {/* Account Method Selector inside Sign In */}
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950 rounded-xl border border-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSignInAs('staff');
+                      clearMessages();
+                    }}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      signInAs === 'staff'
+                        ? 'bg-indigo-600/90 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Shield className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{isHindi ? 'एडमिन / स्टाफ' : 'Admin / Owner / Staff'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSignInAs('student');
+                      clearMessages();
+                    }}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      signInAs === 'student'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-emerald-400 hover:text-emerald-300'
+                    }`}
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isHindi ? 'छात्र (Student)' : 'Student'}</span>
+                  </button>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-slate-300">
-                      {isHindi ? 'पासवर्ड' : 'Password'}
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode('forgot');
-                        clearMessages();
-                      }}
-                      className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 transition cursor-pointer"
-                    >
-                      {isHindi ? 'पासवर्ड भूल गए?' : 'Forgot password?'}
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full pl-10 pr-11 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition cursor-pointer p-1"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
+                {signInAs === 'staff' ? (
+                  <form onSubmit={handleSignIn} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        {isHindi ? 'ईमेल पता' : 'Email Address'}
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="owner@library.com or staff email"
+                          className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition"
+                        />
+                      </div>
+                    </div>
 
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full mt-2 py-3 px-4 rounded-xl font-bold text-sm text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-                >
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>{isHindi ? 'प्रमाणीकरण हो रहा है...' : 'Authenticating...'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>{isHindi ? 'डैशबोर्ड में प्रवेश करें' : 'Sign In to Dashboard'}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              </form>
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-semibold text-slate-300">
+                          {isHindi ? 'पासवर्ड' : 'Password'}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode('forgot');
+                            clearMessages();
+                          }}
+                          className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 transition cursor-pointer"
+                        >
+                          {isHindi ? 'पासवर्ड भूल गए?' : 'Forgot password?'}
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••••••"
+                          className="w-full pl-10 pr-11 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition cursor-pointer p-1"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="w-full mt-2 py-3 px-4 rounded-xl font-bold text-sm text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                    >
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>{isHindi ? 'प्रमाणीकरण हो रहा है...' : 'Signing In...'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{isHindi ? 'डैशबोर्ड में प्रवेश करें' : 'Sign In'}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </>
+                      )}
+                    </button>
+                    <p className="text-[11px] text-center text-slate-500">
+                      {isHindi
+                        ? 'Super Admin, Library Owner और Staff की भूमिका स्वतः पहचानी जाती है।'
+                        : 'Automatically routes Super Admin, Library Owner, and Staff to their dashboard.'}
+                    </p>
+                  </form>
+                ) : (
+                  <form onSubmit={handleStudentSignIn} className="space-y-4">
+                    <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-200 text-xs flex items-start gap-2.5">
+                      <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <p className="leading-relaxed">
+                        {isHindi
+                          ? 'अपना पंजीकृत ईमेल, लाइब्रेरी द्वारा दी गई Student ID और पासवर्ड दर्ज करें। सत्यापन के बाद आप सीधे अपने Student Portal पर पहुंचेंगे।'
+                          : 'Sign in with your registered email, library-provided Student ID, and password to open your own Student Portal.'}
+                      </p>
+                    </div>
+
+                    {studentLoginMethod === 'email_id' ? (
+                      <>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                            {isHindi ? 'पंजीकृत ईमेल पता *' : 'Registered Email Address *'}
+                          </label>
+                          <div className="relative">
+                            <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="email"
+                              required
+                              autoComplete="email"
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="student@example.com"
+                              className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                            {isHindi ? 'लाइब्रेरी द्वारा दी गई Student ID *' : 'Student ID (Provided by Library) *'}
+                          </label>
+                          <div className="relative">
+                            <IdCard className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              required
+                              value={studentIdInput}
+                              onChange={(e) => setStudentIdInput(e.target.value.toUpperCase())}
+                              placeholder="e.g. STU-001"
+                              className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm font-mono uppercase placeholder-slate-500 focus:outline-hidden focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
+                            />
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                            {isHindi ? 'पंजीकृत मोबाइल नंबर *' : 'Registered Mobile *'}
+                          </label>
+                          <div className="relative">
+                            <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="tel"
+                              required
+                              value={studentMobile}
+                              onChange={(e) => setStudentMobile(e.target.value)}
+                              placeholder="9876543210"
+                              className="w-full pl-10 pr-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                            {isHindi ? 'लाइब्रेरी कोड *' : 'Library Code *'}
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={studentLibraryCode}
+                            onChange={(e) => setStudentLibraryCode(e.target.value.toUpperCase())}
+                            placeholder="e.g. SARAS-01"
+                            className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm font-mono placeholder-slate-500 focus:outline-hidden focus:border-emerald-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-semibold text-slate-300">
+                          {isHindi ? 'पासवर्ड *' : 'Password *'}
+                        </label>
+                        {studentLoginMethod === 'email_id' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMode('forgot');
+                              clearMessages();
+                            }}
+                            className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                          >
+                            {isHindi ? 'पासवर्ड भूल गए?' : 'Forgot password?'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••••••"
+                          className="w-full pl-10 pr-11 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 p-1 cursor-pointer"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="w-full py-3 px-4 rounded-xl font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 shadow-lg shadow-emerald-600/25 transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>{isHindi ? 'सत्यापन हो रहा है...' : 'Verifying Student Record...'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{isHindi ? 'Student Portal में प्रवेश करें' : 'Sign In to Student Portal'}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </>
+                      )}
+                    </button>
+
+                    <div className="text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStudentLoginMethod(studentLoginMethod === 'email_id' ? 'mobile' : 'email_id');
+                          clearMessages();
+                        }}
+                        className="text-[11px] font-medium text-slate-400 hover:text-emerald-300 transition cursor-pointer underline underline-offset-2"
+                      >
+                        {studentLoginMethod === 'email_id'
+                          ? isHindi
+                            ? 'पुराना मोबाइल नंबर + लाइब्रेरी कोड लॉगिन उपयोग करें?'
+                            : 'Have an existing Mobile + Library Code login?'
+                          : isHindi
+                          ? 'पंजीकृत ईमेल + Student ID से लॉगिन करें'
+                          : 'Back to Email + Student ID login'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             )}
 
             {/* TAB 2: Real Multi-Tenant Library Registration */}
@@ -784,164 +970,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
               </form>
             )}
 
-            {/* TAB 2B: Student Self-Service Portal Login */}
-            {mode === 'student_login' && (
-              <form onSubmit={handleStudentSignIn} className="space-y-4">
-                <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-200 text-xs flex items-start gap-2.5">
-                  <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <p className="leading-relaxed">
-                    {isHindi
-                      ? 'अपनी सदस्यता, सीट, हाजिरी, फीस रसीद और डिजिटल ID कार्ड देखने के लिए लॉगिन करें। खाते आपकी लाइब्रेरी द्वारा सक्रिय किए जाते हैं।'
-                      : 'Sign in to view your membership, seat, attendance, receipts, and digital ID card. Accounts are activated by your library.'}
-                  </p>
-                </div>
 
-                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950 rounded-xl border border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStudentLoginMethod('mobile');
-                      clearMessages();
-                    }}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      studentLoginMethod === 'mobile'
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {isHindi ? 'मोबाइल + लाइब्रेरी कोड' : 'Mobile + Library Code'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStudentLoginMethod('email');
-                      clearMessages();
-                    }}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      studentLoginMethod === 'email'
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {isHindi ? 'ईमेल से लॉगिन' : 'Email Login'}
-                  </button>
-                </div>
-
-                {studentLoginMethod === 'mobile' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        {isHindi ? 'पंजीकृत मोबाइल नंबर *' : 'Registered Mobile *'}
-                      </label>
-                      <div className="relative">
-                        <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="tel"
-                          required
-                          value={studentMobile}
-                          onChange={(e) => setStudentMobile(e.target.value)}
-                          placeholder="9876543210"
-                          className="w-full pl-10 pr-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-emerald-500"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        {isHindi ? 'लाइब्रेरी कोड *' : 'Library Code *'}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={studentLibraryCode}
-                        onChange={(e) => setStudentLibraryCode(e.target.value.toUpperCase())}
-                        placeholder="e.g. SARAS-01"
-                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm font-mono placeholder-slate-500 focus:outline-hidden focus:border-emerald-500"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      {isHindi ? 'छात्र ईमेल पता *' : 'Student Email Address *'}
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="student@example.com"
-                        className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-emerald-500"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-slate-300">
-                      {isHindi ? 'पासवर्ड *' : 'Password *'}
-                    </label>
-                    {studentLoginMethod === 'email' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode('forgot');
-                          clearMessages();
-                        }}
-                        className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                      >
-                        {isHindi ? 'पासवर्ड भूल गए?' : 'Forgot password?'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full pl-10 pr-11 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-hidden focus:border-emerald-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 p-1 cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  {studentLoginMethod === 'mobile' && (
-                    <p className="text-[10px] text-slate-400 mt-1.5">
-                      {isHindi
-                        ? 'मोबाइल लॉगिन पासवर्ड भूल गए हैं? कृपया अपनी लाइब्रेरी से पासवर्ड रीसेट करने को कहें।'
-                        : 'Forgot password for a mobile login? Ask your library owner to reset it from Student Portal settings.'}
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 shadow-lg shadow-emerald-600/25 transition flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>{isHindi ? 'लॉगिन हो रहा है...' : 'Signing In...'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>{isHindi ? 'छात्र पोर्टल खोलें' : 'Open Student Portal'}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
 
             {/* TAB 3: Forgot Password Form */}
             {mode === 'forgot' && (
@@ -1000,7 +1029,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
             )}
 
             {/* Social Google Sign In Divider */}
-            {mode !== 'forgot' && mode !== 'student_login' && (
+            {mode !== 'forgot' && !(mode === 'signin' && signInAs === 'student') && (
               <>
                 <div className="relative my-5">
                   <div className="absolute inset-0 flex items-center">

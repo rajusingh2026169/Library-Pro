@@ -536,6 +536,54 @@
         "createdAt": { "type": "string" }
       },
       "required": ["id", "libraryId", "type", "entity", "format", "fileName", "createdAt"]
+    },
+    "SeatSwapRequest": {
+      "title": "SeatSwapRequest",
+      "description": "Tenant-isolated student seat swap requests (vacant-seat or peer-consent direct exchange) requiring Owner/Staff approval",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "swapType": { "type": "string", "enum": ["vacant", "direct"] },
+        "requesterAuthUid": { "type": "string" },
+        "requesterStudentDocId": { "type": "string" },
+        "requesterStudentCode": { "type": "string" },
+        "requesterStudentName": { "type": "string" },
+        "currentSeatId": { "type": "string" },
+        "currentSeatNumber": { "type": "string" },
+        "requestedSeatId": { "type": "string" },
+        "requestedSeatNumber": { "type": "string" },
+        "targetStudentDocId": { "type": "string" },
+        "targetStudentCode": { "type": "string" },
+        "targetStudentName": { "type": "string" },
+        "peerConsentStatus": { "type": "string", "enum": ["not_required", "pending", "accepted", "declined"] },
+        "peerConsentAt": { "type": "string" },
+        "peerConsentByUid": { "type": "string" },
+        "peerConsentNote": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled"] },
+        "reviewNote": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "reviewedByUid": { "type": "string" },
+        "reviewedAt": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": [
+        "id",
+        "libraryId",
+        "swapType",
+        "requesterAuthUid",
+        "requesterStudentDocId",
+        "requesterStudentCode",
+        "requesterStudentName",
+        "requestedSeatId",
+        "requestedSeatNumber",
+        "peerConsentStatus",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -685,6 +733,10 @@
     "/subscription_upi_payments/{paymentId}": {
       "schema": { "$ref": "#/entities/SubscriptionUpiPayment" },
       "description": "Library Owner direct UPI SaaS subscription payment submissions pending Super Admin verification"
+    },
+    "/seat_swap_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/SeatSwapRequest" },
+      "description": "Tenant-isolated student seat swap requests awaiting peer consent (if direct) and Owner/Staff approval"
     }
   }
 }

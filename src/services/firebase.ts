@@ -1,15 +1,32 @@
 import { initializeApp, getApps, getApp, deleteApp } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, updateProfile, signOut as firebaseSignOut } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 // Initialize primary Firebase app using configuration from firebase-applet-config.json
 const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
+// Initialize Firestore with long-polling to avoid streaming WebChannel [code=unavailable] errors in iframes/proxies
+const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+function createFirestoreInstance() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      databaseId
+    );
+  } catch {
+    return getFirestore(app, databaseId);
+  }
+}
+
 // Initialize services with the provisioned firestoreDatabaseId
 export const auth = getAuth(app);
-export const firestore = getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)');
+export const firestore = createFirestoreInstance();
 export const storage = getStorage(app);
 
 // Aliases for convenience across modules
@@ -88,11 +105,15 @@ export function handleFirestoreError(
 
 // Startup Firestore connectivity check
 async function testFirestoreBootConnection() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   try {
     await getDocFromServer(doc(firestore, 'system_test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Firestore offline — check Firebase configuration.');
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('the client is offline')) {
+      console.warn('Firestore currently operating in offline mode; will reconnect automatically.');
     }
   }
 }

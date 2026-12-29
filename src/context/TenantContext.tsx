@@ -110,6 +110,7 @@ interface TenantContextType {
   isViewingAsTenant: boolean;
   studentPortalAccount: StudentPortalAccount | null;
   isStudentPortalUser: boolean;
+  userAccountRole: string | null;
   tenantAccess: TenantAccessState;
   superAdminStats: SuperAdminStats;
   switchLibrary: (libraryId: string | null) => void;
@@ -390,6 +391,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [platformConfig, setPlatformConfig] = useState<PlatformSaaSConfig>(DEFAULT_PLATFORM_CONFIG);
   const [userAssignedLibraryId, setUserAssignedLibraryId] = useState<string | null>(null);
   const [userAccountStatus, setUserAccountStatus] = useState<string | null>(null);
+  const [userAccountRole, setUserAccountRole] = useState<string | null>(null);
   const [studentPortalAccount, setStudentPortalAccount] = useState<StudentPortalAccount | null>(null);
   const [resolvedUserUid, setResolvedUserUid] = useState<string | null>(null);
   const [tenantError, setTenantError] = useState<string | null>(null);
@@ -536,6 +538,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     if (!user || isSuperAdmin) {
       setUserAssignedLibraryId(null);
       setUserAccountStatus(null);
+      setUserAccountRole(isSuperAdmin ? 'SUPER_ADMIN' : null);
       setStudentPortalAccount(null);
       setResolvedUserUid(null);
       setTenantError(null);
@@ -544,6 +547,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
     setUserAssignedLibraryId(null);
     setUserAccountStatus(null);
+    setUserAccountRole(null);
     setStudentPortalAccount(null);
     setTenantError(null);
 
@@ -597,9 +601,11 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
               setUserAssignedLibraryId(null);
             }
             setUserAccountStatus(data?.status || null);
+            setUserAccountRole(typeof data?.role === 'string' ? data.role : null);
           } else {
             setUserAssignedLibraryId(null);
             setUserAccountStatus(null);
+            setUserAccountRole(null);
           }
           setResolvedUserUid(targetUid);
         },
@@ -2738,6 +2744,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         isViewingAsTenant,
         studentPortalAccount,
         isStudentPortalUser,
+        userAccountRole,
         tenantAccess,
         superAdminStats,
         switchLibrary,

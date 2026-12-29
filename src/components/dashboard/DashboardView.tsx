@@ -39,9 +39,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenAddMember,
   onSelectLoanForReturn,
 }) => {
-  const { metrics, loans, settings, logs, books, members, language } = useApp();
+  const { metrics, loans, settings, logs, books, members, language, currentUser } = useApp();
   const { metrics: rrMetrics } = useReadingRoom();
   const isHindi = language === 'hi';
+  const isStaffMember = currentUser.role === 'LIBRARIAN' || currentUser.role === 'ASSISTANT';
 
   const overdueLoansList = loans.filter((l) => l.status === 'overdue').slice(0, 5);
   const activeLoansList = loans.filter((l) => l.status === 'active' || l.status === 'overdue').slice(0, 5);
@@ -65,7 +66,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="truncate">{settings.institutionName} • {settings.libraryName}</span>
           </div>
           <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight">
-            {isHindi ? 'लाइब्रेरी प्रबंधन व डैशबोर्ड' : 'Library Circulation Command Center'}
+            {isStaffMember
+              ? isHindi
+                ? 'स्टाफ डैशबोर्ड एवं संचलन केंद्र'
+                : `Staff Dashboard (${currentUser.role === 'LIBRARIAN' ? 'Librarian' : 'Assistant'})`
+              : isHindi
+              ? 'लाइब्रेरी प्रबंधन व डैशबोर्ड'
+              : 'Library Circulation Command Center'}
           </h1>
           <p className="text-xs sm:text-sm text-indigo-200 mt-1 max-w-xl">
             {isHindi

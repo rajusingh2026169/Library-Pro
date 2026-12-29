@@ -50,6 +50,7 @@ import { useAuth } from '../../context/AuthContext';
 import { QRCodeView } from '../common/QRCodeView';
 import { LibraryProLogo } from '../common/LibraryProLogo';
 import { PWAInstallButton } from '../common/PWAInstallButton';
+import { StudentSeatSwapSection } from './StudentSeatSwapSection';
 import {
   LibrarySettings,
   RRAttendance,
@@ -1821,52 +1822,13 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
 
         {/* 5. MY SEAT */}
         {activeTab === 'seat' && student && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <Armchair className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className="text-lg font-black text-slate-900">
-                  {student.allottedSeatNumber ? `Seat #${student.allottedSeatNumber}` : 'No Seat Assigned Yet'}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {libraryName} • Shift: <span className="capitalize">{student.shift.replace('_', ' ')}</span>
-                </p>
-              </div>
-            </div>
-
-            {student.allottedSeatNumber ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
-                <div className="p-3.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 block">Seat Number</span>
-                  <span className="text-base font-black text-slate-900">{student.allottedSeatNumber}</span>
-                </div>
-                <div className="p-3.5 rounded-xl bg-emerald-50">
-                  <span className="text-emerald-700 block">Allocation Status</span>
-                  <span className="text-base font-black text-emerald-700 uppercase">
-                    {seat?.status || 'Occupied'}
-                  </span>
-                </div>
-                <div className="p-3.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 block">Floor</span>
-                  <span className="font-bold text-slate-900">{seat?.floor || 'Main Floor'}</span>
-                </div>
-                <div className="p-3.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 block">Section / Wing</span>
-                  <span className="font-bold text-slate-900">{seat?.section || 'Reading Hall'}</span>
-                </div>
-                <div className="p-3.5 rounded-xl bg-slate-50 sm:col-span-2">
-                  <span className="text-slate-500 block">Seat Valid Until</span>
-                  <span className="font-bold text-indigo-700">{student.expiryDate}</span>
-                </div>
-              </div>
-            ) : (
-              <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                You do not have a reserved reading room seat assigned right now. Please contact the library desk for seat allocation.
-              </div>
-            )}
-          </div>
+          <StudentSeatSwapSection
+            portalAccount={portalAccount}
+            student={student}
+            currentSeat={seat}
+            libraryName={libraryName}
+            onNotice={showNotice}
+          />
         )}
 
         {/* 6. MY DIGITAL ID CARD */}

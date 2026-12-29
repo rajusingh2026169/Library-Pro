@@ -152,3 +152,37 @@ export interface ReadingRoomMetrics {
   expiringIn3Days: number;
   expiredCount: number;
 }
+
+export type SeatSwapType = 'vacant' | 'direct';
+export type SeatSwapStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+export type PeerConsentStatus = 'not_required' | 'pending' | 'accepted' | 'declined';
+
+export interface SeatSwapRequest {
+  id: string;
+  libraryId: string;
+  swapType: SeatSwapType;
+  requesterAuthUid: string;
+  requesterStudentDocId: string;
+  requesterStudentCode: string;
+  requesterStudentName: string;
+  currentSeatId?: string;
+  currentSeatNumber?: string;
+  requestedSeatId: string;
+  requestedSeatNumber: string;
+  targetStudentDocId?: string;
+  targetStudentCode?: string;
+  targetStudentName?: string;
+  peerConsentStatus: PeerConsentStatus;
+  peerConsentAt?: string;
+  peerConsentByUid?: string;
+  peerConsentNote?: string;
+  reason?: string;
+  status: SeatSwapStatus;
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedByUid?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
