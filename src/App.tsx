@@ -6,6 +6,7 @@ import { Sidebar, NavigationTab } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { ToastContainer } from './components/common/Toast';
+import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { LoginPage } from './components/auth/LoginPage';
 import { TenantProvider, useTenant } from './context/TenantContext';
 import { SuperAdminHQView } from './components/superAdmin/SuperAdminHQView';
@@ -513,6 +514,7 @@ export default function App() {
     <AuthProvider>
       <TenantProvider>
         <AuthenticatedApp />
+        <OfflineIndicator />
       </TenantProvider>
     </AuthProvider>
   );

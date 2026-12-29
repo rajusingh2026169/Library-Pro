@@ -50,6 +50,7 @@ import { SubscriptionOffersView } from './SubscriptionOffersView';
 import { FeatureMonitoringView } from './FeatureMonitoringView';
 import { SuperAdminUpiSettingsView } from './SuperAdminUpiSettingsView';
 import { LibraryProLogo } from '../common/LibraryProLogo';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 
 type SuperAdminTab =
   | 'overview'
@@ -498,6 +499,14 @@ export const SuperAdminHQView: React.FC = () => {
         </nav>
 
         <div className="p-3 border-t border-slate-800 space-y-2">
+          <div className="lg:hidden">
+            <PWAInstallButton
+              variant="menu-item"
+              label="Install App"
+              sublabel="Add LibraryPro to home screen"
+              onAfterClick={() => setMobileMenuOpen(false)}
+            />
+          </div>
           <div className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px]">
             <p className="text-slate-500">Signed in as</p>
             <p className="font-mono text-slate-200 truncate">{user?.email}</p>
@@ -540,14 +549,17 @@ export const SuperAdminHQView: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsRegisterModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md shadow-indigo-600/25 transition cursor-pointer shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">Add Library</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="header-compact" className="lg:hidden" />
+            <button
+              type="button"
+              onClick={() => setIsRegisterModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md shadow-indigo-600/25 transition cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">Add Library</span>
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 p-3 pb-24 sm:p-8 sm:pb-24 lg:pb-8 max-w-7xl w-full mx-auto space-y-6 min-w-0">

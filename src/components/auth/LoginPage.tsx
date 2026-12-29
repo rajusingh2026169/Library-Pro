@@ -27,6 +27,7 @@ import {
 import { buildMobileLoginEmail } from '../studentPortal/StudentPortalAdminView';
 import { LibraryPlan } from '../../types';
 import { LibraryProLogo } from '../common/LibraryProLogo';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 
 interface LoginPageProps {
   onSuccess?: () => void;
@@ -331,6 +332,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton
+            variant="login-pill"
+            label={isHindi ? 'इंस्टॉल करें' : 'Install App'}
+            className="lg:hidden"
+          />
           <button
             onClick={() => setLanguage(language === 'hi' ? 'en' : 'hi')}
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"

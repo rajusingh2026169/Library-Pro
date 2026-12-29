@@ -49,6 +49,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { QRCodeView } from '../common/QRCodeView';
 import { LibraryProLogo } from '../common/LibraryProLogo';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import {
   LibrarySettings,
   RRAttendance,
@@ -957,6 +958,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton variant="header-compact" className="md:hidden" />
           <span className="hidden sm:inline text-xs text-slate-300 font-mono">
             {portalAccount.studentCode}
           </span>
@@ -1035,7 +1037,13 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
             );
           })}
         </nav>
-        <div className="p-3 mobile-safe-bottom border-t border-slate-800">
+        <div className="p-3 mobile-safe-bottom border-t border-slate-800 space-y-2">
+          <PWAInstallButton
+            variant="menu-item"
+            label="Install App"
+            sublabel="Add LibraryPro to home screen"
+            onAfterClick={() => setMobileNavOpen(false)}
+          />
           <button
             type="button"
             onClick={() => void logout()}

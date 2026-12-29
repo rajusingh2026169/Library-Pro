@@ -25,6 +25,7 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTenant } from '../../context/TenantContext';
 import { LibraryProLogo } from '../common/LibraryProLogo';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 
 export type NavigationTab =
   | 'dashboard'
@@ -316,8 +317,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
+        {/* Mobile/Tablet Install App Button (strictly hidden on desktop) */}
+        <div className="px-3 pb-2 pt-2 border-t border-slate-800/80 lg:hidden">
+          <PWAInstallButton
+            variant="menu-item"
+            label={isHindi ? 'ऐप इंस्टॉल करें (Install)' : 'Install App'}
+            sublabel={isHindi ? 'होम स्क्रीन पर जोड़ें' : 'Add LibraryPro to home screen'}
+            onAfterClick={() => setIsMobileOpen(false)}
+          />
+        </div>
+
         {/* Logout Button */}
-        <div className="p-3 pt-1 border-t border-slate-800/80">
+        <div className="p-3 pt-1 border-t border-slate-800/80 lg:border-t">
           <button
             onClick={async () => {
               try {

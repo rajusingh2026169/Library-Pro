@@ -26,6 +26,7 @@ import { useTenant } from '../../context/TenantContext';
 import { Role } from '../../types';
 import { firebaseConfig } from '../../services/firebase';
 import { LibraryProLogo } from '../common/LibraryProLogo';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 
 interface TopbarProps {
   onOpenMobileSidebar: () => void;
@@ -287,6 +288,9 @@ export const Topbar: React.FC<TopbarProps> = ({
         >
           <Search className="w-4 h-4" />
         </button>
+
+        {/* Mobile/Tablet PWA Install Button (strictly hidden on desktop) */}
+        <PWAInstallButton variant="header-compact" className="lg:hidden" />
         {/* Active Library Tenant Info Pill */}
         {currentLibrary && (
           <div className="hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200 text-xs">
