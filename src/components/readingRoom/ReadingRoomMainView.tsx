@@ -162,28 +162,28 @@ export const ReadingRoomMainView: React.FC<ReadingRoomMainViewProps> = ({
         </div>
 
         {/* Quick Action Buttons */}
-        <div className="relative z-10 flex flex-wrap items-center gap-2.5">
+        <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
           <button
             onClick={() => handleOpenAdmission()}
-            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 cursor-pointer active:scale-98"
+            className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 cursor-pointer active:scale-98 min-h-[42px]"
           >
-            <UserPlus className="w-4 h-4" />
-            {isHindi ? 'नया एडमिशन (Admission)' : 'New Admission'}
+            <UserPlus className="w-4 h-4 shrink-0" />
+            <span className="truncate">{isHindi ? 'नया एडमिशन' : 'New Admission'}</span>
           </button>
           <button
             onClick={() => handleOpenFeeModal()}
-            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition border border-indigo-400/30 shadow-md cursor-pointer active:scale-98"
+            className="flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition border border-indigo-400/30 shadow-md cursor-pointer active:scale-98 min-h-[42px]"
           >
-            <CreditCard className="w-4 h-4" />
-            {isHindi ? 'फीस जमा करें (Fee)' : 'Collect Fee'}
+            <CreditCard className="w-4 h-4 shrink-0" />
+            <span className="truncate">{isHindi ? 'फीस जमा करें' : 'Collect Fee'}</span>
           </button>
           <button
             onClick={() => setIsPlanModalOpen(true)}
-            className="flex items-center gap-2 px-3 py-2.5 bg-slate-800/80 hover:bg-slate-800 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700 cursor-pointer"
+            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-800/80 hover:bg-slate-800 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700 cursor-pointer min-h-[40px]"
             title="Configure Plans"
           >
-            <Sliders className="w-4 h-4" />
-            {isHindi ? 'प्लान सेटिंग्स' : 'Plans'}
+            <Sliders className="w-4 h-4 shrink-0" />
+            <span>{isHindi ? 'प्लान सेटिंग्स' : 'Plans'}</span>
           </button>
         </div>
 

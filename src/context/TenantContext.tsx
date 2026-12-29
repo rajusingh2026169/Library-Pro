@@ -11,6 +11,7 @@ import {
   query,
   where,
   writeBatch,
+  runTransaction,
 } from 'firebase/firestore';
 import {
   auth,
@@ -35,8 +36,10 @@ import {
   PaymentMethod,
   DiscountType,
   StudentPortalAccount,
+  SubscriptionUpiPayment,
 } from '../types';
 import { calculatePricingBreakdown } from '../lib/pricing';
+import { isValidUpiId, normalizeUpiId } from '../lib/upi';
 
 export interface RegisterLibraryPayload {
   name: string;
@@ -93,6 +96,7 @@ interface TenantContextType {
   subscriptionOffers: SubscriptionOffer[];
   subscriptions: LibrarySubscription[];
   subscriptionPayments: SubscriptionPayment[];
+  subscriptionUpiPayments: SubscriptionUpiPayment[];
   platformLogs: ActivityLog[];
   platformConfig: PlatformSaaSConfig;
   currentLibrary: LibraryTenant | null;
@@ -199,6 +203,23 @@ interface TenantContextType {
     status: SubscriptionPayment['paymentStatus']
   ) => Promise<void>;
 
+  // Direct UPI Subscription Payments (Library Owner -> Super Admin UPI ONLY)
+  submitSubscriptionUpiPayment: (
+    payload: Omit<SubscriptionUpiPayment, 'status' | 'createdAt' | 'updatedAt' | 'createdByUid'>
+  ) => Promise<{ success: boolean; record?: SubscriptionUpiPayment; error?: string }>;
+  updateSubscriptionUpiTxnId: (
+    paymentId: string,
+    transactionId: string
+  ) => Promise<{ success: boolean; error?: string }>;
+  verifySubscriptionUpiPayment: (
+    paymentId: string,
+    reviewNote?: string
+  ) => Promise<{ success: boolean; payment?: SubscriptionPayment; error?: string }>;
+  rejectSubscriptionUpiPayment: (
+    paymentId: string,
+    reviewNote?: string
+  ) => Promise<{ success: boolean; error?: string }>;
+
   // Platform Config & Library Inspection
   updatePlatformConfig: (updates: Partial<PlatformSaaSConfig>) => Promise<void>;
   fetchLibraryAuditSummary: (libraryId: string) => Promise<LibraryInspectSummary>;
@@ -239,6 +260,11 @@ const DEFAULT_PLATFORM_CONFIG: PlatformSaaSConfig = {
   companyName: 'LibraryPro SaaS Cloud Pvt. Ltd.',
   companyAddress: 'Tech Park, Sector 62, Noida, UP, India',
   gstNumber: '',
+  upiId: '',
+  upiPayeeName: 'LibraryPro',
+  upiEnabled: true,
+  upiVerified: false,
+  upiUpdatedAt: '',
   updatedAt: new Date().toISOString(),
 };
 
@@ -359,6 +385,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [subscriptionOffers, setSubscriptionOffers] = useState<SubscriptionOffer[]>([]);
   const [subscriptions, setSubscriptions] = useState<LibrarySubscription[]>([]);
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPayment[]>([]);
+  const [subscriptionUpiPayments, setSubscriptionUpiPayments] = useState<SubscriptionUpiPayment[]>([]);
   const [platformLogs, setPlatformLogs] = useState<ActivityLog[]>([]);
   const [platformConfig, setPlatformConfig] = useState<PlatformSaaSConfig>(DEFAULT_PLATFORM_CONFIG);
   const [userAssignedLibraryId, setUserAssignedLibraryId] = useState<string | null>(null);
@@ -440,6 +467,10 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
               typeof data.showPriceWithGst === 'boolean'
                 ? data.showPriceWithGst
                 : DEFAULT_PLATFORM_CONFIG.showPriceWithGst,
+            upiId: normalizeUpiId(data.upiId),
+            upiPayeeName: (data.upiPayeeName || 'LibraryPro').trim(),
+            upiEnabled: data.upiEnabled !== false,
+            upiVerified: Boolean(data.upiVerified),
           });
         }
       },
@@ -668,6 +699,21 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         (err) => console.warn('subscriptionPayments listener warning:', err)
       );
 
+      const unsubSubUpi = onSnapshot(
+        collection(firestore, 'subscription_upi_payments'),
+        (snap) => {
+          const loaded = snap.docs.map((d) => ({
+            ...(d.data() as SubscriptionUpiPayment),
+            id: d.id,
+          }));
+          loaded.sort(
+            (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+          );
+          setSubscriptionUpiPayments(loaded);
+        },
+        (err) => console.warn('subscription_upi_payments listener warning:', err)
+      );
+
       const unsubLogs = onSnapshot(
         collection(firestore, 'activity_logs'),
         (snap) => {
@@ -684,6 +730,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         unsubLibs();
         unsubSubs();
         unsubSubPayments();
+        unsubSubUpi();
         unsubLogs();
       };
     } else {
@@ -979,9 +1026,29 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       (err) => console.warn('Tenant subscriptionPayments listener warning:', err)
     );
 
+    const upiPayQ = query(
+      collection(firestore, 'subscription_upi_payments'),
+      where('libraryId', '==', currentLibraryId)
+    );
+    const unsubUpiPay = onSnapshot(
+      upiPayQ,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          ...(d.data() as SubscriptionUpiPayment),
+          id: d.id,
+        }));
+        list.sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+        setSubscriptionUpiPayments(list);
+      },
+      (err) => console.warn('Tenant subscription_upi_payments listener warning:', err)
+    );
+
     return () => {
       unsubSub();
       unsubPay();
+      unsubUpiPay();
     };
   }, [user, isSuperAdmin, currentLibraryId]);
 
@@ -2129,11 +2196,360 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     );
   };
 
+  const submitSubscriptionUpiPayment = async (
+    payload: Omit<SubscriptionUpiPayment, 'status' | 'createdAt' | 'updatedAt' | 'createdByUid'>
+  ) => {
+    try {
+      if (!auth.currentUser) {
+        return { success: false, error: 'You must be signed in to submit a subscription payment.' };
+      }
+      if (platformConfig.upiEnabled === false) {
+        return { success: false, error: 'Subscription UPI payments are currently disabled by LibraryPro.' };
+      }
+      const saUpi = normalizeUpiId(platformConfig.upiId);
+      if (!saUpi || !isValidUpiId(saUpi)) {
+        return { success: false, error: 'Super Admin UPI ID is not configured yet.' };
+      }
+      if (normalizeUpiId(payload.superAdminUpiId) !== saUpi) {
+        return { success: false, error: 'Payment UPI ID must match Super Admin’s registered UPI ID.' };
+      }
+      const cleanTxn = (payload.transactionId || '').trim();
+      if (cleanTxn) {
+        const dupLocal = subscriptionUpiPayments.find(
+          (p) =>
+            p.id !== payload.id &&
+            p.transactionId &&
+            p.transactionId.trim().toLowerCase() === cleanTxn.toLowerCase() &&
+            p.status !== 'rejected'
+        );
+        if (dupLocal) {
+          return { success: false, error: 'This Transaction ID / UTR has already been submitted.' };
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const docData: SubscriptionUpiPayment = {
+        ...payload,
+        createdByUid: auth.currentUser.uid,
+        superAdminUpiId: saUpi,
+        superAdminPayeeName: (payload.superAdminPayeeName || platformConfig.upiPayeeName || 'LibraryPro').slice(0, 100),
+        ...(cleanTxn ? { transactionId: cleanTxn.slice(0, 64) } : {}),
+        status: 'pending_verification',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      // Remove optional empty fields that should be omitted cleanly
+      if (!docData.couponCode) delete docData.couponCode;
+      if (!docData.offerId) delete docData.offerId;
+      if (!docData.offerName) delete docData.offerName;
+      if (!docData.transactionId) delete docData.transactionId;
+
+      await setDoc(
+        doc(firestore, 'subscription_upi_payments', docData.id),
+        sanitizeForFirestore(docData)
+      );
+      return { success: true, record: docData };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to save pending subscription payment.' };
+    }
+  };
+
+  const updateSubscriptionUpiTxnId = async (paymentId: string, transactionId: string) => {
+    const cleanTxn = transactionId.trim();
+    if (!cleanTxn) {
+      return { success: false, error: 'Please enter a valid UPI Transaction ID / UTR.' };
+    }
+    if (cleanTxn.length > 64) {
+      return { success: false, error: 'Transaction ID is too long (max 64 characters).' };
+    }
+    const dupLocal = subscriptionUpiPayments.find(
+      (p) =>
+        p.id !== paymentId &&
+        p.transactionId &&
+        p.transactionId.trim().toLowerCase() === cleanTxn.toLowerCase() &&
+        p.status !== 'rejected'
+    );
+    if (dupLocal) {
+      return { success: false, error: 'This Transaction ID / UTR is already linked to another submission.' };
+    }
+    try {
+      await updateDoc(doc(firestore, 'subscription_upi_payments', paymentId), {
+        transactionId: cleanTxn,
+        updatedAt: new Date().toISOString(),
+      });
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to save Transaction ID.' };
+    }
+  };
+
+  const verifySubscriptionUpiPayment = async (paymentId: string, reviewNote?: string) => {
+    if (!isSuperAdmin) {
+      return { success: false, error: 'Only Super Admin can verify subscription payments.' };
+    }
+    const localReq = subscriptionUpiPayments.find((p) => p.id === paymentId);
+    if (!localReq) {
+      return { success: false, error: 'Subscription UPI request not found.' };
+    }
+    if (localReq.status !== 'pending_verification') {
+      return { success: false, error: 'This subscription payment request has already been processed.' };
+    }
+
+    // Duplicate UTR / Reference safeguard against existing verified records
+    const normalizedTxn = (localReq.transactionId || '').trim().toUpperCase();
+    if (normalizedTxn) {
+      const dupVerifiedReq = subscriptionUpiPayments.find(
+        (p) =>
+          p.id !== localReq.id &&
+          p.status === 'verified' &&
+          (p.transactionId || '').trim().toUpperCase() === normalizedTxn
+      );
+      if (dupVerifiedReq) {
+        return {
+          success: false,
+          error: `UTR ${normalizedTxn} was already verified on ${dupVerifiedReq.paymentReference} (${dupVerifiedReq.libraryName}).`,
+        };
+      }
+      const dupInvoice = subscriptionPayments.find(
+        (p) =>
+          p.paymentStatus === 'paid' &&
+          ((p.transactionReference || '').trim().toUpperCase() === normalizedTxn ||
+            (p.notes || '').toUpperCase().includes(normalizedTxn))
+      );
+      if (dupInvoice) {
+        return {
+          success: false,
+          error: `UTR ${normalizedTxn} already exists on invoice ${dupInvoice.invoiceNumber}.`,
+        };
+      }
+    }
+    const dupRefInvoice = subscriptionPayments.find(
+      (p) => p.notes && p.notes.includes(localReq.paymentReference)
+    );
+    if (dupRefInvoice) {
+      return {
+        success: false,
+        error: `Reference ${localReq.paymentReference} is already recorded on invoice ${dupRefInvoice.invoiceNumber}.`,
+      };
+    }
+
+    try {
+      const linkedPaymentId = `spay_upi_${localReq.id}`;
+      const cleanTail =
+        localReq.paymentReference.replace(/[^A-Z0-9]/g, '').slice(-8) ||
+        localReq.id.slice(-8).toUpperCase();
+      const year = new Date().getFullYear();
+      const invoiceNumber = `INV-SAAS-${year}-${cleanTail}`;
+      const receiptNumber = `RCP-SAAS-${year}-${cleanTail}`;
+      const nowIso = new Date().toISOString();
+      const paymentDate = nowIso.slice(0, 10);
+      const planMeta = subscriptionPlans.find((p) => p.id === localReq.planId);
+      const noteText = (reviewNote || '').trim();
+
+      let createdPayment: SubscriptionPayment | undefined;
+
+      await runTransaction(firestore, async (tx) => {
+        const upiRef = doc(firestore, 'subscription_upi_payments', localReq.id);
+        const payRef = doc(firestore, 'subscriptionPayments', linkedPaymentId);
+        const libRef = doc(firestore, 'libraries', localReq.libraryId);
+        const subId = localReq.subscriptionId || `sub_${localReq.libraryId}`;
+        const subRef = doc(firestore, 'subscriptions', subId);
+
+        const [upiSnap, paySnap, libSnap, subSnap] = await Promise.all([
+          tx.get(upiRef),
+          tx.get(payRef),
+          tx.get(libRef),
+          tx.get(subRef),
+        ]);
+
+        if (!upiSnap.exists()) {
+          throw new Error('Subscription UPI request not found.');
+        }
+        const latestReq = upiSnap.data() as SubscriptionUpiPayment;
+        if (latestReq.status !== 'pending_verification') {
+          throw new Error('This subscription payment has already been reviewed.');
+        }
+        if (paySnap.exists()) {
+          throw new Error('Duplicate prevented: an invoice already exists for this payment.');
+        }
+        if (!libSnap.exists()) {
+          throw new Error('Linked library record not found.');
+        }
+
+        const libData = libSnap.data() as LibraryTenant;
+        const verifiedFinal = Math.max(0, Number(latestReq.finalAmount) || 0);
+        if (verifiedFinal <= 0) {
+          throw new Error('Invalid subscription payment amount.');
+        }
+
+        const paymentNotes = [
+          `UPI Ref: ${latestReq.paymentReference}`,
+          latestReq.transactionId ? `UTR: ${latestReq.transactionId}` : '',
+          `To: ${latestReq.superAdminUpiId}`,
+          noteText ? `Note: ${noteText}` : '',
+        ]
+          .filter(Boolean)
+          .join(' | ');
+
+        const paymentDoc: SubscriptionPayment = {
+          id: linkedPaymentId,
+          invoiceNumber,
+          receiptNumber,
+          subscriptionId: subId,
+          libraryId: latestReq.libraryId,
+          libraryName: latestReq.libraryName || libData.name,
+          libraryCode: latestReq.libraryCode || libData.code,
+          ownerName: latestReq.ownerName || libData.ownerName,
+          ownerEmail: latestReq.ownerEmail || libData.ownerEmail,
+          planId: latestReq.planId,
+          planName: latestReq.planName,
+          amount: verifiedFinal,
+          basePrice: latestReq.basePrice,
+          discountType: latestReq.discountType,
+          discountValue: latestReq.discountValue,
+          discountAmount: latestReq.discountAmount,
+          couponCode: latestReq.couponCode || '',
+          offerId: latestReq.offerId || '',
+          offerName: latestReq.offerName || '',
+          taxableAmount: latestReq.taxableAmount,
+          gstEnabled: latestReq.gstEnabled,
+          gstRate: latestReq.gstRate,
+          gstInclusive: latestReq.gstInclusive,
+          gstAmount: latestReq.gstAmount,
+          finalAmount: verifiedFinal,
+          currency: 'INR',
+          currencySymbol: '₹',
+          paymentMethod: 'UPI',
+          paymentStatus: 'paid',
+          paymentDate,
+          periodStart: latestReq.periodStart,
+          periodEnd: latestReq.periodEnd,
+          recordedBy: auth.currentUser?.email || 'Super Admin',
+          transactionReference: latestReq.transactionId || latestReq.paymentReference,
+          paymentGateway: 'MANUAL',
+          notes: paymentNotes,
+          createdAt: nowIso,
+        };
+        createdPayment = paymentDoc;
+
+        tx.set(payRef, sanitizeForFirestore(paymentDoc));
+
+        const subUpdates: Partial<LibrarySubscription> = {
+          id: subId,
+          libraryId: latestReq.libraryId,
+          libraryName: libData.name,
+          libraryCode: libData.code,
+          planId: latestReq.planId,
+          planName: latestReq.planName,
+          billingCycle: (latestReq.billingCycle as SubscriptionPlan['billingCycle']) || 'monthly',
+          price: planMeta?.price ?? latestReq.basePrice,
+          status: 'active',
+          paymentStatus: 'paid',
+          isTrial: false,
+          startDate: latestReq.periodStart,
+          expiryDate: latestReq.periodEnd,
+          autoRenew: false,
+          updatedAt: nowIso,
+        };
+
+        if (subSnap.exists()) {
+          tx.update(subRef, sanitizeForFirestore(subUpdates));
+        } else {
+          tx.set(
+            subRef,
+            sanitizeForFirestore({
+              ...subUpdates,
+              restrictions: platformConfig.defaultExpiredRestrictions,
+              createdAt: nowIso,
+            } as LibrarySubscription)
+          );
+        }
+
+        tx.update(libRef, sanitizeForFirestore({
+          status: libData.status === 'pending' ? 'active' : libData.status,
+          subscriptionId: subId,
+          subscriptionStatus: 'active',
+          isTrial: false,
+          planId: latestReq.planId,
+          planName: latestReq.planName,
+          ...(planMeta?.tierKey ? { plan: planMeta.tierKey } : {}),
+          ...(planMeta?.maxSeats ? { maxSeats: planMeta.maxSeats } : {}),
+          ...(planMeta?.maxBooks ? { maxBooks: planMeta.maxBooks } : {}),
+          ...(planMeta?.maxStaff ? { maxStaff: planMeta.maxStaff } : {}),
+          ...(planMeta?.maxStudents ? { maxStudents: planMeta.maxStudents } : {}),
+          subscriptionStartDate: latestReq.periodStart,
+          subscriptionExpiryDate: latestReq.periodEnd,
+          updatedAt: nowIso,
+        }));
+
+        tx.update(upiRef, {
+          status: 'verified',
+          linkedPaymentId,
+          invoiceNumber,
+          receiptNumber,
+          reviewNote: noteText || 'Verified & subscription activated',
+          verifiedBy: auth.currentUser?.email || 'Super Admin',
+          verifiedAt: nowIso,
+          updatedAt: nowIso,
+        });
+      });
+
+      await logPlatformAction(
+        'SUBSCRIPTION_PAYMENT_RECORDED',
+        'PAYMENT',
+        linkedPaymentId,
+        `Verified UPI subscription payment ₹${localReq.finalAmount} (${invoiceNumber}) and activated ${localReq.planName} for "${localReq.libraryName}"`,
+        localReq.libraryId
+      );
+
+      return { success: true, payment: createdPayment };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to verify subscription payment.' };
+    }
+  };
+
+  const rejectSubscriptionUpiPayment = async (paymentId: string, reviewNote?: string) => {
+    if (!isSuperAdmin) {
+      return { success: false, error: 'Only Super Admin can reject subscription payments.' };
+    }
+    const localReq = subscriptionUpiPayments.find((p) => p.id === paymentId);
+    if (!localReq) {
+      return { success: false, error: 'Subscription UPI request not found.' };
+    }
+    if (localReq.status !== 'pending_verification') {
+      return { success: false, error: 'This subscription payment request has already been processed.' };
+    }
+    try {
+      const nowIso = new Date().toISOString();
+      await updateDoc(doc(firestore, 'subscription_upi_payments', paymentId), {
+        status: 'rejected',
+        reviewNote: (reviewNote || '').trim() || 'Could not confirm UPI payment in bank statement.',
+        verifiedBy: auth.currentUser?.email || 'Super Admin',
+        verifiedAt: nowIso,
+        updatedAt: nowIso,
+      });
+      await logPlatformAction(
+        'SUBSCRIPTION_PAYMENT_RECORDED',
+        'PAYMENT',
+        paymentId,
+        `Rejected UPI subscription request ${localReq.paymentReference} for "${localReq.libraryName}"`,
+        localReq.libraryId
+      );
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to reject subscription payment.' };
+    }
+  };
+
   const updatePlatformConfig = async (updates: Partial<PlatformSaaSConfig>) => {
+    const cleanUpi = updates.upiId !== undefined ? normalizeUpiId(updates.upiId) : normalizeUpiId(platformConfig.upiId);
     const updated: PlatformSaaSConfig = {
       ...platformConfig,
       ...updates,
       id: 'saas_config',
+      upiId: cleanUpi,
+      upiPayeeName: (updates.upiPayeeName ?? platformConfig.upiPayeeName ?? 'LibraryPro').trim() || 'LibraryPro',
+      upiEnabled: updates.upiEnabled !== undefined ? updates.upiEnabled : platformConfig.upiEnabled !== false,
       updatedAt: new Date().toISOString(),
     };
     await setDoc(doc(firestore, 'platform_settings', 'saas_config'), sanitizeForFirestore(updated), {
@@ -2144,7 +2560,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       'SETTINGS_UPDATED',
       'SETTINGS',
       'saas_config',
-      'Updated global SaaS access restriction & platform policies'
+      'Updated global SaaS access restriction, billing & UPI policies'
     );
   };
 
@@ -2308,6 +2724,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         subscriptionOffers,
         subscriptions,
         subscriptionPayments,
+        subscriptionUpiPayments,
         platformLogs,
         platformConfig,
         currentLibrary,
@@ -2344,6 +2761,10 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setLibrarySpecialDiscount,
         recordSubscriptionPayment,
         updateSubscriptionPaymentStatus,
+        submitSubscriptionUpiPayment,
+        updateSubscriptionUpiTxnId,
+        verifySubscriptionUpiPayment,
+        rejectSubscriptionUpiPayment,
         updatePlatformConfig,
         fetchLibraryAuditSummary,
         logPlatformAction,

@@ -698,8 +698,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'libraryId', 'studentDocId', 'studentCode', 'studentName',
           'authUid', 'planId', 'planName', 'amount', 'libraryUpiId',
-          'libraryPayeeName', 'paymentReference', 'transactionId', 'appChoice',
-          'status', 'createdAt', 'updatedAt'
+          'libraryPayeeName', 'paymentReference', 'membershipPeriod',
+          'transactionId', 'appChoice', 'status', 'createdAt', 'updatedAt'
         ]) &&
         data.authUid == request.auth.uid &&
         data.amount is number &&
@@ -714,6 +714,7 @@ service cloud.firestore {
         data.paymentReference is string &&
         data.paymentReference.size() >= 6 &&
         data.paymentReference.size() <= 64 &&
+        (!('membershipPeriod' in data) || (data.membershipPeriod is string && data.membershipPeriod.size() <= 64)) &&
         (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 64)) &&
         data.appChoice in ['any', 'gpay', 'phonepe', 'paytm'] &&
         data.status == 'pending_verification';
@@ -738,6 +739,7 @@ service cloud.firestore {
           isActiveStudentOfLibrary(request.resource.data.libraryId) &&
           request.resource.data.studentDocId == getStudentPortalData().studentDocId &&
           exists(/databases/$(database)/documents/settings/$('settings_' + request.resource.data.libraryId)) &&
+          get(/databases/$(database)/documents/settings/$('settings_' + request.resource.data.libraryId)).data.get('upiEnabled', true) != false &&
           get(/databases/$(database)/documents/settings/$('settings_' + request.resource.data.libraryId)).data.upiId is string &&
           get(/databases/$(database)/documents/settings/$('settings_' + request.resource.data.libraryId)).data.upiId.lower() == request.resource.data.libraryUpiId.lower()
         )
@@ -756,6 +758,101 @@ service cloud.firestore {
         ) || (
           isSelf(resource.data.authUid) &&
           isActiveStudentOfLibrary(resource.data.libraryId) &&
+          resource.data.status == 'pending_verification' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['transactionId', 'updatedAt']) &&
+          (!('transactionId' in request.resource.data) || (request.resource.data.transactionId is string && request.resource.data.transactionId.size() <= 64))
+        )
+      );
+      allow delete: if isValidId(paymentId) && isSuperAdmin();
+    }
+
+    // ---- 29. Library Owner Direct UPI Subscription Payment Submissions (Super Admin Verification) ----
+    function isValidSubscriptionUpiCreate(data) {
+      return data.keys().hasAll([
+          'id', 'libraryId', 'libraryName', 'libraryCode', 'ownerName',
+          'ownerEmail', 'createdByUid', 'subscriptionId', 'planId', 'planName',
+          'billingCycle', 'durationDays', 'basePrice', 'discountType',
+          'discountValue', 'discountAmount', 'taxableAmount', 'gstEnabled',
+          'gstRate', 'gstInclusive', 'gstAmount', 'finalAmount',
+          'periodStart', 'periodEnd', 'superAdminUpiId', 'superAdminPayeeName',
+          'paymentReference', 'appChoice', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'libraryId', 'libraryName', 'libraryCode', 'ownerName',
+          'ownerEmail', 'createdByUid', 'subscriptionId', 'planId', 'planName',
+          'billingCycle', 'durationDays', 'basePrice', 'discountType',
+          'discountValue', 'discountAmount', 'couponCode', 'offerId', 'offerName',
+          'taxableAmount', 'gstEnabled', 'gstRate', 'gstInclusive', 'gstAmount',
+          'finalAmount', 'periodStart', 'periodEnd', 'superAdminUpiId',
+          'superAdminPayeeName', 'paymentReference', 'transactionId', 'appChoice',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.createdByUid == request.auth.uid &&
+        data.durationDays is number &&
+        data.durationDays >= 1 &&
+        data.durationDays <= 3660 &&
+        data.basePrice is number &&
+        data.basePrice >= 0 &&
+        data.basePrice <= 1000000 &&
+        data.discountType in ['none', 'percentage', 'fixed'] &&
+        data.discountValue is number &&
+        data.discountValue >= 0 &&
+        data.discountAmount is number &&
+        data.discountAmount >= 0 &&
+        data.taxableAmount is number &&
+        data.taxableAmount >= 0 &&
+        data.gstEnabled is bool &&
+        data.gstRate is number &&
+        data.gstRate >= 0 &&
+        data.gstRate <= 100 &&
+        data.gstInclusive is bool &&
+        data.gstAmount is number &&
+        data.gstAmount >= 0 &&
+        data.finalAmount is number &&
+        data.finalAmount > 0 &&
+        data.finalAmount <= 1000000 &&
+        data.periodStart is string &&
+        data.periodStart.size() <= 32 &&
+        data.periodEnd is string &&
+        data.periodEnd.size() <= 32 &&
+        data.superAdminUpiId is string &&
+        data.superAdminUpiId.size() >= 5 &&
+        data.superAdminUpiId.size() <= 160 &&
+        data.superAdminUpiId.matches('^[a-zA-Z0-9._\\-]+@[a-zA-Z]+$') &&
+        data.superAdminPayeeName is string &&
+        data.superAdminPayeeName.size() <= 100 &&
+        data.paymentReference is string &&
+        data.paymentReference.size() >= 6 &&
+        data.paymentReference.size() <= 64 &&
+        (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 64)) &&
+        (!('offerId' in data) || (data.offerId is string && data.offerId.size() <= 128)) &&
+        (!('offerName' in data) || (data.offerName is string && data.offerName.size() <= 160)) &&
+        (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 64)) &&
+        data.appChoice in ['any', 'gpay', 'phonepe', 'paytm'] &&
+        data.status == 'pending_verification';
+    }
+
+    match /subscription_upi_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isSuperAdmin() || isLibraryStaff(resource.data.libraryId)
+      );
+      allow list: if isSuperAdmin() || (
+        isSignedIn() && isLibraryStaff(resource.data.libraryId)
+      );
+      allow create: if isValidId(paymentId) && (
+        isSuperAdmin() || (
+          isValidSubscriptionUpiCreate(request.resource.data) &&
+          request.resource.data.id == paymentId &&
+          isLibraryOwner(request.resource.data.libraryId) &&
+          exists(/databases/$(database)/documents/platform_settings/saas_config) &&
+          get(/databases/$(database)/documents/platform_settings/saas_config).data.get('upiEnabled', true) != false &&
+          get(/databases/$(database)/documents/platform_settings/saas_config).data.upiId is string &&
+          get(/databases/$(database)/documents/platform_settings/saas_config).data.upiId.lower() == request.resource.data.superAdminUpiId.lower()
+        )
+      );
+      allow update: if isValidId(paymentId) && (
+        isSuperAdmin() || (
+          isLibraryOwner(resource.data.libraryId) &&
           resource.data.status == 'pending_verification' &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['transactionId', 'updatedAt']) &&
           (!('transactionId' in request.resource.data) || (request.resource.data.transactionId is string && request.resource.data.transactionId.size() <= 64))

@@ -214,11 +214,61 @@ export interface StudentUpiPayment {
   libraryUpiId: string;
   libraryPayeeName: string;
   paymentReference: string;
+  membershipPeriod?: string;
   transactionId?: string;
   appChoice: UpiAppChoice;
   status: StudentUpiPaymentStatus;
   receiptNumber?: string;
   linkedPaymentId?: string;
+  reviewNote?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SubscriptionUpiPaymentStatus =
+  | 'pending_verification'
+  | 'verified'
+  | 'rejected';
+
+export interface SubscriptionUpiPayment {
+  id: string;
+  libraryId: string;
+  libraryName: string;
+  libraryCode: string;
+  ownerName: string;
+  ownerEmail: string;
+  createdByUid: string;
+  subscriptionId: string;
+  planId: string;
+  planName: string;
+  billingCycle: string;
+  durationDays: number;
+  basePrice: number;
+  discountType: 'none' | 'percentage' | 'fixed';
+  discountValue: number;
+  discountAmount: number;
+  couponCode?: string;
+  offerId?: string;
+  offerName?: string;
+  taxableAmount: number;
+  gstEnabled: boolean;
+  gstRate: number;
+  gstInclusive: boolean;
+  gstAmount: number;
+  finalAmount: number;
+  periodStart: string; // YYYY-MM-DD
+  periodEnd: string; // YYYY-MM-DD
+  superAdminUpiId: string;
+  superAdminPayeeName: string;
+  paymentReference: string;
+  transactionId?: string;
+  appChoice: UpiAppChoice;
+  status: SubscriptionUpiPaymentStatus;
+  linkedPaymentId?: string;
+  invoiceNumber?: string;
+  receiptNumber?: string;
   reviewNote?: string;
   verifiedBy?: string;
   verifiedAt?: string;

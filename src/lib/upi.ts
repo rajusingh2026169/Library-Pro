@@ -11,12 +11,75 @@ export function normalizeUpiId(raw?: string): string {
   return String(raw || '').trim().toLowerCase();
 }
 
-export function generatePaymentReference(libraryCode: string, studentCode: string): string {
+export function generatePaymentReference(
+  libraryCode: string,
+  studentCode: string,
+  periodCode?: string
+): string {
   const libPart = (libraryCode || 'LIB').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'LIB';
   const stuPart = (studentCode || 'STU').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-6) || 'STU';
+  const perPart = (periodCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const tsPart = Date.now().toString(36).toUpperCase().slice(-5);
+  const randPart = Math.random().toString(36).toUpperCase().slice(2, 4);
+  return perPart
+    ? `LP-${libPart}-${perPart}-${stuPart}-${tsPart}${randPart}`
+    : `LP-${libPart}-${stuPart}-${tsPart}${randPart}`;
+}
+
+export function generateSubscriptionPaymentReference(
+  libraryCode: string,
+  planName: string
+): string {
+  const libPart = (libraryCode || 'LIB').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'LIB';
+  const planPart = (planName || 'PLAN').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5) || 'PLAN';
   const tsPart = Date.now().toString(36).toUpperCase().slice(-6);
   const randPart = Math.random().toString(36).toUpperCase().slice(2, 5);
-  return `LP-${libPart}-${stuPart}-${tsPart}${randPart}`;
+  return `LPSUB-${libPart}-${planPart}-${tsPart}${randPart}`;
+}
+
+export function getMembershipPeriodInfo(student: RRStudent | null): {
+  code: string;
+  label: string;
+} {
+  const now = new Date();
+  const baseDateStr = student?.expiryDate && /^\d{4}-\d{2}-\d{2}/.test(student.expiryDate)
+    ? student.expiryDate.slice(0, 10)
+    : now.toISOString().slice(0, 10);
+  const [y, m] = baseDateStr.split('-');
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthIdx = Math.max(0, Math.min(11, (parseInt(m, 10) || 1) - 1));
+  const label = `${monthNames[monthIdx]} ${y}`;
+  return {
+    code: `${y}${m}`,
+    label: student?.joiningDate && student?.expiryDate
+      ? `${label} (${student.joiningDate.slice(0, 10)} to ${student.expiryDate.slice(0, 10)})`
+      : label,
+  };
+}
+
+export function getSubscriptionPeriodDates(
+  currentExpiryDate: string | undefined,
+  durationDays: number,
+  isTrial: boolean = false
+): { periodStart: string; periodEnd: string } {
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  let start = new Date(today.getTime());
+
+  // If library already has an active PAID plan expiring in the future, renew starting from that expiry date
+  if (!isTrial && currentExpiryDate && /^\d{4}-\d{2}-\d{2}/.test(currentExpiryDate)) {
+    const exp = new Date(`${currentExpiryDate.slice(0, 10)}T00:00:00Z`);
+    if (!Number.isNaN(exp.getTime()) && exp.getTime() > today.getTime()) {
+      start = exp;
+    }
+  }
+
+  const end = new Date(start.getTime());
+  end.setUTCDate(end.getUTCDate() + Math.max(1, Number(durationDays) || 30));
+  return {
+    periodStart: start.toISOString().slice(0, 10),
+    periodEnd: end.toISOString().slice(0, 10),
+  };
 }
 
 export function formatMoneyInr(amount: number): string {

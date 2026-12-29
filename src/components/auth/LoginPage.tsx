@@ -26,6 +26,7 @@ import {
 } from '../../services/firebase';
 import { buildMobileLoginEmail } from '../studentPortal/StudentPortalAdminView';
 import { LibraryPlan } from '../../types';
+import { LibraryProLogo } from '../common/LibraryProLogo';
 
 interface LoginPageProps {
   onSuccess?: () => void;
@@ -317,13 +318,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
       {/* Top bar */}
       <div className="w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 mb-5 sm:mb-6 z-10">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shadow-indigo-600/40 shrink-0">
-            <BookOpen className="w-5 h-5" />
-          </div>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <LibraryProLogo size="lg" className="sm:w-11 sm:h-11" />
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="text-white font-black text-base sm:text-lg tracking-tight">LibraryPro SaaS</span>
-            <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+            <span className="text-white font-black text-base sm:text-lg tracking-tight">
+              Library<span className="text-amber-400">Pro</span> SaaS
+            </span>
+            <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/35">
               Production Cloud
             </span>
           </div>
@@ -345,6 +346,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
         {/* Left column: SaaS Information */}
         <div className="lg:col-span-5 space-y-6 text-left hidden lg:block">
           <div>
+            <div className="mb-4">
+              <LibraryProLogo size="2xl" className="w-24 h-24 ring-[3px] ring-amber-400/85 shadow-xl shadow-slate-950/60" />
+            </div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold mb-3">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span>Multi-Tenant Architecture Live</span>
@@ -410,6 +414,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
         {/* Right column: Form Box */}
         <div className="lg:col-span-7 min-w-0">
           <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-2xl sm:rounded-3xl p-4 sm:p-8 shadow-2xl shadow-indigo-950/40 relative">
+            {/* Official Emblem on Login & Registration Card (mobile & tablet) */}
+            <div className="lg:hidden flex flex-col items-center text-center mb-4">
+              <LibraryProLogo size="xl" className="w-16 h-16 ring-2 ring-amber-400/85 shadow-lg" />
+              <p className="mt-2 text-xs font-bold text-slate-300">
+                {mode === 'register_library'
+                  ? isHindi ? 'नया पुस्तकालय पंजीकरण' : 'Register Your Library'
+                  : mode === 'student_login'
+                  ? isHindi ? 'छात्र स्व-सेवा पोर्टल' : 'Student Self-Service Portal'
+                  : mode === 'forgot'
+                  ? isHindi ? 'पासवर्ड रीसेट' : 'Reset Your Password'
+                  : isHindi ? 'सुरक्षित डैशबोर्ड लॉगिन' : 'Sign in to Your Library'}
+              </p>
+            </div>
             {/* Header Tabs */}
             <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950 rounded-2xl mb-6 border border-slate-800/80">
               <button

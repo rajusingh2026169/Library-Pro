@@ -31,6 +31,7 @@ import {
   Megaphone,
   Info,
   RefreshCw,
+  Menu,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -47,6 +48,7 @@ import {
 } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { QRCodeView } from '../common/QRCodeView';
+import { LibraryProLogo } from '../common/LibraryProLogo';
 import {
   LibrarySettings,
   RRAttendance,
@@ -66,6 +68,7 @@ import {
   downloadVerifiedReceiptFile,
   formatMoneyInr,
   generatePaymentReference,
+  getMembershipPeriodInfo,
   isValidUpiId,
   normalizeUpiId,
 } from '../../lib/upi';
@@ -96,6 +99,7 @@ const UPI_APP_OPTIONS: { id: UpiAppChoice; label: string; badge: string }[] = [
 export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccount }) => {
   const { logout } = useAuth();
   const [activeTab, setActiveTab] = useState<PortalTab>('dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [libraryName, setLibraryName] = useState(portalAccount.libraryName || 'LibraryPro');
   const [libraryCode, setLibraryCode] = useState(portalAccount.libraryCode || '');
@@ -331,15 +335,23 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
     [student, assignedPlan, payments]
   );
 
+  const libraryUpiEnabled = librarySettings?.upiEnabled !== false;
+
   const libraryUpiId = useMemo(() => {
     if (!librarySettings || librarySettings.libraryId !== portalAccount.libraryId) return '';
+    if (librarySettings.upiEnabled === false) return '';
     const cleaned = normalizeUpiId(librarySettings.upiId);
     return isValidUpiId(cleaned) ? cleaned : '';
   }, [librarySettings, portalAccount.libraryId]);
 
+  const membershipPeriod = useMemo(
+    () => getMembershipPeriodInfo(student),
+    [student?.joiningDate, student?.expiryDate]
+  );
+
   const libraryPayeeName = useMemo(() => {
     const custom = librarySettings?.upiPayeeName?.trim();
-    return custom || libraryName || 'LibraryPro';
+    return (custom || libraryName || 'LibraryPro').slice(0, 100);
   }, [librarySettings?.upiPayeeName, libraryName]);
 
   const pendingUpiSubmissions = useMemo(
@@ -412,7 +424,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       upiId: libraryUpiId,
       payeeName: libraryPayeeName,
       amount: feeSummary.outstandingAmount,
-      note: `${libraryName} Fee ${student?.studentId || ''} ${activePayRef}`,
+      note: `${libraryName} Fee ${membershipPeriod.code} ${student?.studentId || ''} ${activePayRef}`,
       transactionRef: activePayRef,
       appChoice: upiAppChoice,
     });
@@ -420,6 +432,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
     libraryUpiId,
     libraryPayeeName,
     libraryName,
+    membershipPeriod.code,
     student?.studentId,
     feeSummary.canPay,
     feeSummary.outstandingAmount,
@@ -433,7 +446,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       upiId: libraryUpiId,
       payeeName: libraryPayeeName,
       amount: feeSummary.outstandingAmount,
-      note: `${libraryName} Fee ${student?.studentId || ''} ${activePayRef}`,
+      note: `${libraryName} Fee ${membershipPeriod.code} ${student?.studentId || ''} ${activePayRef}`,
       transactionRef: activePayRef,
       appChoice: 'any',
     });
@@ -441,6 +454,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
     libraryUpiId,
     libraryPayeeName,
     libraryName,
+    membershipPeriod.code,
     student?.studentId,
     feeSummary.canPay,
     feeSummary.outstandingAmount,
@@ -451,6 +465,13 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
     if (!student) return;
     if (!feeSummary.canPay || feeSummary.outstandingAmount <= 0) {
       showNotice(feeSummary.reason || 'No pending fee due right now.', 'error');
+      return;
+    }
+    if (!libraryUpiEnabled) {
+      showNotice(
+        `Online UPI payments are currently disabled by ${libraryName}. Please pay at the library desk.`,
+        'error'
+      );
       return;
     }
     if (!libraryUpiId) {
@@ -474,7 +495,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       setUpiAppChoice(existingPending.appChoice || 'any');
       setPayStep('submitted');
     } else {
-      const ref = generatePaymentReference(libraryCode, student.studentId);
+      const ref = generatePaymentReference(libraryCode, student.studentId, membershipPeriod.code);
       setActivePayRef(ref);
       setActivePayId(`supi_${portalAccount.libraryId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
       setPayTxnInput('');
@@ -529,6 +550,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
           libraryUpiId,
           libraryPayeeName,
           paymentReference: activePayRef,
+          membershipPeriod: membershipPeriod.label.slice(0, 64),
           ...(cleanTxn ? { transactionId: cleanTxn } : {}),
           appChoice: upiAppChoice,
           status: 'pending_verification',
@@ -915,11 +937,18 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 px-3 sm:px-6 h-16 flex items-center justify-between gap-3 print:hidden">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center shrink-0">
-            <GraduationCap className="w-5 h-5 text-white" />
-          </div>
+      <header className="sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 px-3 sm:px-6 h-16 flex items-center justify-between gap-2.5 sm:gap-3 print:hidden">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((v) => !v)}
+            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileNavOpen}
+            className="md:hidden w-10 h-10 flex items-center justify-center rounded-xl bg-slate-800/80 text-slate-200 hover:bg-slate-800 transition cursor-pointer shrink-0"
+          >
+            {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <LibraryProLogo size="md" />
           <div className="min-w-0">
             <p className="text-sm font-black truncate">{libraryName}</p>
             <p className="text-[10px] text-indigo-300 font-semibold truncate">
@@ -934,15 +963,91 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
           <button
             type="button"
             onClick={() => void logout()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-bold transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-bold transition cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
+            <span className="hidden sm:inline">Sign Out</span>
           </button>
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto p-3 sm:p-6 space-y-5">
+      {/* Mobile Slide-Out Navigation Drawer (hidden on md/desktop) */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs md:hidden print:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside
+        className={`fixed top-0 bottom-0 left-0 z-50 w-[min(17.5rem,84vw)] bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col transition-transform duration-200 md:hidden print:hidden ${
+          mobileNavOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        }`}
+      >
+        <div className="h-16 px-4 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <LibraryProLogo size="md" />
+            <div className="min-w-0">
+              <p className="text-sm font-black text-white truncate">{libraryName}</p>
+              <p className="text-[10px] font-mono text-indigo-300 truncate">{portalAccount.studentCode}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close menu"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+          {navTabs.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(t.id);
+                  setMobileNavOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  active
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t.label}</span>
+                </span>
+                {t.badge !== undefined && t.badge > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                      active ? 'bg-white/25 text-white' : 'bg-amber-400 text-slate-950'
+                    }`}
+                  >
+                    {t.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="p-3 mobile-safe-bottom border-t border-slate-800">
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-bold transition cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="flex-1 max-w-6xl w-full mx-auto p-3 pb-24 sm:p-6 sm:pb-24 md:pb-6 space-y-5">
         {notice && (
           <div
             className={`p-3.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-3 border print:hidden ${
@@ -958,8 +1063,8 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
           </div>
         )}
 
-        {/* Responsive Navigation Tabs (exactly 10 agreed features) */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 print:hidden">
+        {/* Responsive Navigation Tabs (visible on md/desktop — replaced by bottom dock + drawer on phones) */}
+        <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar print:hidden">
           {navTabs.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -1387,18 +1492,26 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                 <div className="flex flex-col sm:items-end gap-1.5">
                   <button
                     type="button"
-                    disabled={!feeSummary.canPay}
+                    disabled={!feeSummary.canPay || !libraryUpiEnabled || !libraryUpiId}
                     onClick={handleOpenPayNow}
                     className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-sm font-black shadow-md transition cursor-pointer disabled:cursor-not-allowed"
                   >
                     <Smartphone className="w-4 h-4" />
-                    {feeSummary.canPay
-                      ? `Pay Now — ₹${formatMoneyInr(feeSummary.outstandingAmount)}`
-                      : 'All Fees Paid'}
+                    {!feeSummary.canPay
+                      ? 'All Fees Paid'
+                      : !libraryUpiEnabled
+                      ? 'UPI Payments Paused'
+                      : !libraryUpiId
+                      ? 'UPI Not Configured'
+                      : `Pay Now — ₹${formatMoneyInr(feeSummary.outstandingAmount)}`}
                   </button>
-                  {libraryUpiId ? (
+                  {!libraryUpiEnabled ? (
+                    <p className="text-[11px] text-amber-700 font-medium">
+                      UPI fee payments are currently disabled by {libraryName}.
+                    </p>
+                  ) : libraryUpiId ? (
                     <p className="text-[11px] text-slate-500 font-mono">
-                      Direct to: {libraryUpiId}
+                      Direct to: {libraryUpiId} • Period: {membershipPeriod.code}
                     </p>
                   ) : (
                     <p className="text-[11px] text-amber-700 font-medium">
@@ -1480,6 +1593,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                           </div>
                           <p className="text-[11px] text-slate-500 mt-0.5">
                             Paid to: <span className="font-mono">{sub.libraryUpiId}</span> •{' '}
+                            {sub.membershipPeriod ? `Period: ${sub.membershipPeriod} • ` : ''}
                             {new Date(sub.createdAt).toLocaleString('en-IN')}
                             {sub.transactionId ? ` • UTR: ${sub.transactionId}` : ''}
                             {sub.receiptNumber ? ` • Receipt: ${sub.receiptNumber}` : ''}
@@ -2411,6 +2525,48 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
           </div>
         </div>
       )}
+
+      {/* Mobile App Bottom Navigation Dock (hidden on md/desktop) */}
+      <nav
+        aria-label="Student portal mobile navigation"
+        className="md:hidden print:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] mobile-safe-bottom"
+      >
+        <div className="grid grid-cols-5 items-center px-1 pt-1 pb-0.5">
+          {[
+            { id: 'dashboard', label: 'Home', icon: LayoutDashboard, active: activeTab === 'dashboard' && !mobileNavOpen, onClick: () => setActiveTab('dashboard') },
+            ...(perms.canViewFees
+              ? [{ id: 'fees', label: 'Fees', icon: Receipt, active: activeTab === 'fees' && !mobileNavOpen, badge: pendingUpiSubmissions.length > 0, onClick: () => setActiveTab('fees') }]
+              : [{ id: 'profile', label: 'Profile', icon: User, active: activeTab === 'profile' && !mobileNavOpen, onClick: () => setActiveTab('profile') }]),
+            ...(perms.canViewAttendance
+              ? [{ id: 'attendance', label: 'Attend', icon: Clock, active: activeTab === 'attendance' && !mobileNavOpen, onClick: () => setActiveTab('attendance') }]
+              : [{ id: 'seat', label: 'My Seat', icon: Armchair, active: activeTab === 'seat' && !mobileNavOpen, onClick: () => setActiveTab('seat') }]),
+            { id: 'id_card', label: 'ID Card', icon: IdCard, active: activeTab === 'id_card' && !mobileNavOpen, onClick: () => setActiveTab('id_card') },
+            { id: 'menu', label: 'More', icon: Menu, active: mobileNavOpen, badge: notificationsCount > 0, onClick: () => setMobileNavOpen((v) => !v) },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition cursor-pointer min-h-[48px] ${
+                  item.active ? 'text-indigo-600' : 'text-slate-500 active:bg-slate-100'
+                }`}
+              >
+                <span className={`relative flex items-center justify-center w-8 h-6 rounded-full ${item.active ? 'bg-indigo-50' : ''}`}>
+                  <Icon className="w-4.5 h-4.5" />
+                  {item.badge && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 right-0.5 ring-2 ring-white" />
+                  )}
+                </span>
+                <span className="text-[10px] font-bold leading-none truncate max-w-full">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 };

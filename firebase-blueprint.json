@@ -135,6 +135,11 @@
         "allowSelfServeActivation": { "type": "boolean" },
         "supportEmail": { "type": "string" },
         "companyName": { "type": "string" },
+        "upiId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9._-]+@[a-zA-Z]+$" },
+        "upiPayeeName": { "type": "string", "maxLength": 100 },
+        "upiEnabled": { "type": "boolean" },
+        "upiVerified": { "type": "boolean" },
+        "upiUpdatedAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "updatedAt"]
@@ -237,7 +242,10 @@
         "currency": { "type": "string" },
         "currencySymbol": { "type": "string" },
         "upiId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9._-]+@[a-zA-Z]+$" },
-        "upiPayeeName": { "type": "string", "maxLength": 100 }
+        "upiPayeeName": { "type": "string", "maxLength": 100 },
+        "upiEnabled": { "type": "boolean" },
+        "upiVerified": { "type": "boolean" },
+        "upiVerifiedAt": { "type": "string" }
       },
       "required": ["id", "libraryId", "libraryName"]
     },
@@ -453,6 +461,7 @@
         "libraryUpiId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9._-]+@[a-zA-Z]+$" },
         "libraryPayeeName": { "type": "string", "maxLength": 100 },
         "paymentReference": { "type": "string", "maxLength": 64 },
+        "membershipPeriod": { "type": "string", "maxLength": 64 },
         "transactionId": { "type": "string", "maxLength": 64 },
         "appChoice": { "type": "string", "enum": ["any", "gpay", "phonepe", "paytm"] },
         "status": { "type": "string", "enum": ["pending_verification", "verified", "rejected"] },
@@ -462,6 +471,52 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "libraryId", "studentDocId", "authUid", "amount", "libraryUpiId", "paymentReference", "status", "createdAt", "updatedAt"]
+    },
+    "SubscriptionUpiPayment": {
+      "title": "SubscriptionUpiPayment",
+      "description": "Direct UPI SaaS subscription payment requests submitted by Library Owners awaiting Super Admin verification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "libraryId": { "type": "string" },
+        "libraryName": { "type": "string" },
+        "libraryCode": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "subscriptionId": { "type": "string" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "billingCycle": { "type": "string" },
+        "durationDays": { "type": "number" },
+        "basePrice": { "type": "number" },
+        "discountType": { "type": "string", "enum": ["none", "percentage", "fixed"] },
+        "discountValue": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "couponCode": { "type": "string", "maxLength": 64 },
+        "offerId": { "type": "string", "maxLength": 128 },
+        "offerName": { "type": "string", "maxLength": 160 },
+        "taxableAmount": { "type": "number" },
+        "gstEnabled": { "type": "boolean" },
+        "gstRate": { "type": "number" },
+        "gstInclusive": { "type": "boolean" },
+        "gstAmount": { "type": "number" },
+        "finalAmount": { "type": "number" },
+        "periodStart": { "type": "string", "maxLength": 32 },
+        "periodEnd": { "type": "string", "maxLength": 32 },
+        "superAdminUpiId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9._-]+@[a-zA-Z]+$" },
+        "superAdminPayeeName": { "type": "string", "maxLength": 100 },
+        "paymentReference": { "type": "string", "maxLength": 64 },
+        "transactionId": { "type": "string", "maxLength": 64 },
+        "appChoice": { "type": "string", "enum": ["any", "gpay", "phonepe", "paytm"] },
+        "status": { "type": "string", "enum": ["pending_verification", "verified", "rejected"] },
+        "linkedPaymentId": { "type": "string" },
+        "invoiceNumber": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "libraryId", "createdByUid", "planId", "finalAmount", "superAdminUpiId", "paymentReference", "status", "createdAt", "updatedAt"]
     },
     "DataTransferLog": {
       "title": "DataTransferLog",
@@ -626,6 +681,10 @@
     "/student_upi_payments/{paymentId}": {
       "schema": { "$ref": "#/entities/StudentUpiPayment" },
       "description": "Tenant-isolated student direct UPI payment submissions pending owner/staff verification"
+    },
+    "/subscription_upi_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SubscriptionUpiPayment" },
+      "description": "Library Owner direct UPI SaaS subscription payment submissions pending Super Admin verification"
     }
   }
 }

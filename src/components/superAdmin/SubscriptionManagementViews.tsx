@@ -20,6 +20,8 @@ import {
   Tag,
   Gift,
   Percent,
+  Smartphone,
+  Ban,
 } from 'lucide-react';
 import { useTenant } from '../../context/TenantContext';
 import {
@@ -27,6 +29,7 @@ import {
   LibrarySubscription,
   SubscriptionPlan,
   SubscriptionPayment,
+  SubscriptionUpiPayment,
   SubscriptionStatus,
   BillingCycle,
   PaymentMethod,
@@ -1049,14 +1052,20 @@ export const PaymentsView: React.FC<{
     subscriptionPlans,
     subscriptionOffers,
     subscriptionPayments,
+    subscriptionUpiPayments,
     platformConfig,
     recordSubscriptionPayment,
     updateSubscriptionPaymentStatus,
+    verifySubscriptionUpiPayment,
+    rejectSubscriptionUpiPayment,
   } = useTenant();
 
   const [isAddOpen, setIsAddOpen] = useState(Boolean(openCreateInitially));
   const [selectedInvoice, setSelectedInvoice] = useState<SubscriptionPayment | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | SubscriptionPayment['paymentStatus']>('all');
+  const [upiFilter, setUpiFilter] = useState<'all' | SubscriptionUpiPayment['status']>('pending_verification');
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [processingUpiId, setProcessingUpiId] = useState<string | null>(null);
 
   const today = new Date().toISOString().split('T')[0];
   const defaultLib = libraries.find((l) => l.id === preselectedLibraryId) || libraries[0];
@@ -1212,16 +1221,246 @@ export const PaymentsView: React.FC<{
     }
   };
 
+  const pendingUpiCount = subscriptionUpiPayments.filter(
+    (u) => u.status === 'pending_verification'
+  ).length;
+  const filteredUpiRequests = subscriptionUpiPayments.filter(
+    (u) => upiFilter === 'all' || u.status === upiFilter
+  );
+
+  const handleApproveUpi = async (req: SubscriptionUpiPayment) => {
+    setProcessingUpiId(req.id);
+    try {
+      const res = await verifySubscriptionUpiPayment(req.id, reviewNotes[req.id]);
+      if (res.success && res.payment) {
+        showToast(
+          `Approved ${req.paymentReference} — Activated ${req.planName} for ${req.libraryName} (Invoice ${res.payment.invoiceNumber}).`
+        );
+        setReviewNotes((prev) => {
+          const next = { ...prev };
+          delete next[req.id];
+          return next;
+        });
+        setSelectedInvoice(res.payment);
+      } else {
+        showToast(res.error || 'Failed to verify UPI payment.', 'error');
+      }
+    } finally {
+      setProcessingUpiId(null);
+    }
+  };
+
+  const handleRejectUpi = async (req: SubscriptionUpiPayment) => {
+    setProcessingUpiId(req.id);
+    try {
+      const res = await rejectSubscriptionUpiPayment(req.id, reviewNotes[req.id]);
+      if (res.success) {
+        showToast(`Rejected UPI payment request ${req.paymentReference} for ${req.libraryName}.`);
+        setReviewNotes((prev) => {
+          const next = { ...prev };
+          delete next[req.id];
+          return next;
+        });
+      } else {
+        showToast(res.error || 'Failed to reject UPI payment.', 'error');
+      }
+    } finally {
+      setProcessingUpiId(null);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-in">
+      {/* Subscription UPI Payment Verification Queue */}
+      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+              <Smartphone className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-black text-white">
+                  Subscription UPI Verification
+                </h2>
+                {pendingUpiCount > 0 && (
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    {pendingUpiCount} Pending
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Verify UTR / bank credit on{' '}
+                <span className="font-mono text-indigo-300">
+                  {platformConfig.upiId || 'Not configured'}
+                </span>{' '}
+                before approving. Approving automatically activates/renews the subscription and generates the official invoice.
+              </p>
+            </div>
+          </div>
+
+          <select
+            value={upiFilter}
+            onChange={(e) => setUpiFilter(e.target.value as any)}
+            className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 shrink-0"
+          >
+            <option value="pending_verification">Pending Verification ({pendingUpiCount})</option>
+            <option value="verified">Verified</option>
+            <option value="rejected">Rejected</option>
+            <option value="all">All Requests ({subscriptionUpiPayments.length})</option>
+          </select>
+        </div>
+
+        {filteredUpiRequests.length === 0 ? (
+          <div className="py-10 text-center text-xs text-slate-500 bg-slate-950/60 border border-slate-800/70 rounded-2xl">
+            No {upiFilter === 'all' ? '' : upiFilter.replace('_', ' ')} subscription UPI requests.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="text-[10px] font-bold uppercase text-slate-400 border-b border-slate-800">
+                  <th className="py-3 px-3">Library</th>
+                  <th className="py-3 px-3">Selected Plan &amp; Period</th>
+                  <th className="py-3 px-3">Base / Discount / GST</th>
+                  <th className="py-3 px-3">Final Amount</th>
+                  <th className="py-3 px-3">Ref &amp; Transaction ID (UTR)</th>
+                  <th className="py-3 px-3">Date &amp; Status</th>
+                  <th className="py-3 px-3 text-right">Verify Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/50">
+                {filteredUpiRequests.map((req) => {
+                  const isBusy = processingUpiId === req.id;
+                  const statusStyle =
+                    req.status === 'verified'
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      : req.status === 'rejected'
+                      ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                      : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+                  const linkedInv = req.linkedPaymentId
+                    ? subscriptionPayments.find((sp) => sp.id === req.linkedPaymentId)
+                    : undefined;
+
+                  return (
+                    <tr key={req.id} className="hover:bg-slate-850/40 align-top">
+                      <td className="py-3 px-3">
+                        <p className="font-bold text-white">{req.libraryName}</p>
+                        <p className="text-[10px] font-mono text-slate-400">{req.libraryCode}</p>
+                        <p className="text-[10px] text-slate-500">{req.ownerEmail}</p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <p className="font-bold text-indigo-300">{req.planName}</p>
+                        <p className="text-[10px] font-mono text-slate-400">
+                          {req.periodStart} → {req.periodEnd}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[11px] space-y-0.5">
+                        <p className="text-slate-300">
+                          Base: ₹{Number(req.basePrice).toLocaleString('en-IN')}
+                        </p>
+                        <p className="text-amber-300">
+                          Disc: -₹{Number(req.discountAmount || 0).toLocaleString('en-IN')}
+                          {req.couponCode ? ` (${req.couponCode})` : ''}
+                        </p>
+                        <p className="text-slate-400">
+                          GST: ₹{Number(req.gstAmount || 0).toLocaleString('en-IN')}
+                          {req.gstEnabled ? ` (${req.gstRate}%)` : ' (Off)'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3 font-black text-emerald-400 text-sm font-mono">
+                        ₹{Number(req.finalAmount).toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[11px]">
+                        <p className="text-slate-200 font-bold">{req.paymentReference}</p>
+                        <p className="text-cyan-300 mt-0.5">
+                          UTR: {req.transactionId || 'Not submitted yet'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <p className="text-[10px] font-mono text-slate-400">
+                          {new Date(req.createdAt).toLocaleString('en-IN', {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })}
+                        </p>
+                        <span
+                          className={`inline-block mt-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${statusStyle}`}
+                        >
+                          {req.status === 'pending_verification' ? 'Pending' : req.status}
+                        </span>
+                        {req.reviewNote && (
+                          <p className="text-[10px] text-slate-400 mt-1 max-w-[180px]">
+                            {req.reviewNote}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        {req.status === 'pending_verification' ? (
+                          <div className="flex flex-col items-end gap-1.5 min-w-[170px]">
+                            <input
+                              type="text"
+                              value={reviewNotes[req.id] || ''}
+                              onChange={(e) =>
+                                setReviewNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                              }
+                              placeholder="Optional note / reason..."
+                              className="w-full px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-white placeholder-slate-500"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleApproveUpi(req)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{isBusy ? '...' : 'Approve'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleRejectUpi(req)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 disabled:opacity-50 text-rose-300 hover:text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>Reject</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : linkedInv ? (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedInvoice(linkedInv)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>Invoice</span>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-500 font-mono">
+                            {req.invoiceNumber || '—'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Existing Official Subscription Payments & Invoices Table */}
       <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-black text-white">
-              Subscription Payments & Invoices ({filtered.length})
+              Subscription Payments &amp; Invoices ({filtered.length})
             </h2>
             <p className="text-xs text-slate-400">
-              Record verified manual SaaS payments, issue official receipts, and maintain immutable financial records.
+              Verified subscription invoices, manual entries, discounts, GST breakdown, and immutable billing records.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -1249,17 +1488,18 @@ export const PaymentsView: React.FC<{
 
         {filtered.length === 0 ? (
           <div className="py-12 text-center text-xs text-slate-500">
-            No subscription payment records found yet. Click &ldquo;Record Manual Payment&rdquo; when you collect a library&apos;s subscription fee.
+            No subscription payment records found yet. Click &ldquo;Record Manual Payment&rdquo; or approve a pending UPI request above.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="text-[11px] font-bold uppercase text-slate-400 border-b border-slate-800">
-                  <th className="py-3 px-3">Invoice / Receipt</th>
+                  <th className="py-3 px-3">Invoice / Date</th>
                   <th className="py-3 px-3">Library</th>
-                  <th className="py-3 px-3">Plan & Period</th>
-                  <th className="py-3 px-3">Method & Ref</th>
+                  <th className="py-3 px-3">Plan &amp; Period</th>
+                  <th className="py-3 px-3">Discount &amp; GST</th>
+                  <th className="py-3 px-3">Method &amp; UTR / Ref</th>
                   <th className="py-3 px-3">Amount</th>
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3 text-right">Invoice</th>
@@ -1282,16 +1522,25 @@ export const PaymentsView: React.FC<{
                         {p.periodStart} → {p.periodEnd}
                       </span>
                     </td>
+                    <td className="py-3 px-3 font-mono text-[11px]">
+                      <span className="text-amber-300 block">
+                        Disc: -₹{Number(p.discountAmount || 0).toLocaleString('en-IN')}
+                        {p.couponCode ? ` (${p.couponCode})` : ''}
+                      </span>
+                      <span className="text-slate-400 block">
+                        GST: ₹{Number(p.gstAmount || 0).toLocaleString('en-IN')}
+                      </span>
+                    </td>
                     <td className="py-3 px-3">
                       <span className="font-semibold text-slate-200 block">{p.paymentMethod}</span>
                       {p.transactionReference && (
-                        <span className="text-[10px] font-mono text-slate-400">
+                        <span className="text-[10px] font-mono text-cyan-300">
                           {p.transactionReference}
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-3 font-black text-emerald-400">
-                      ₹{Number(p.amount).toLocaleString('en-IN')}
+                    <td className="py-3 px-3 font-black text-emerald-400 font-mono">
+                      ₹{Number(p.finalAmount ?? p.amount).toLocaleString('en-IN')}
                     </td>
                     <td className="py-3 px-3">
                       <select

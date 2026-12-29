@@ -32,6 +32,7 @@ import {
   RefreshCw,
   Tag,
   Activity,
+  Smartphone,
 } from 'lucide-react';
 import { useTenant, RegisterLibraryPayload } from '../../context/TenantContext';
 import { useAuth } from '../../context/AuthContext';
@@ -47,6 +48,8 @@ import {
 } from './SubscriptionManagementViews';
 import { SubscriptionOffersView } from './SubscriptionOffersView';
 import { FeatureMonitoringView } from './FeatureMonitoringView';
+import { SuperAdminUpiSettingsView } from './SuperAdminUpiSettingsView';
+import { LibraryProLogo } from '../common/LibraryProLogo';
 
 type SuperAdminTab =
   | 'overview'
@@ -55,6 +58,7 @@ type SuperAdminTab =
   | 'plans'
   | 'offers'
   | 'payments'
+  | 'upi_settings'
   | 'features'
   | 'reports'
   | 'activity'
@@ -67,6 +71,7 @@ export const SuperAdminHQView: React.FC = () => {
     subscriptionOffers,
     subscriptions,
     subscriptionPayments,
+    subscriptionUpiPayments,
     platformLogs,
     platformConfig,
     superAdminStats,
@@ -349,13 +354,26 @@ export const SuperAdminHQView: React.FC = () => {
     }
   };
 
+  const pendingUpiPaymentsCount = subscriptionUpiPayments.filter(
+    (p) => p.status === 'pending_verification'
+  ).length;
+
   const navItems: { id: SuperAdminTab; label: string; icon: any; badge?: string | number }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'libraries', label: 'Libraries', icon: Building2, badge: libraries.length },
     { id: 'subscriptions', label: 'Subscriptions', icon: CreditCard, badge: subscriptions.length },
     { id: 'plans', label: 'Plans', icon: Layers, badge: subscriptionPlans.length },
     { id: 'offers', label: 'Offers & Coupons', icon: Tag, badge: subscriptionOffers.length },
-    { id: 'payments', label: 'Payments', icon: Receipt, badge: subscriptionPayments.length },
+    {
+      id: 'payments',
+      label: 'Payments',
+      icon: Receipt,
+      badge:
+        pendingUpiPaymentsCount > 0
+          ? `${pendingUpiPaymentsCount}!`
+          : subscriptionPayments.length,
+    },
+    { id: 'upi_settings', label: 'UPI Settings', icon: Smartphone },
     { id: 'features', label: 'Feature Usage', icon: Activity },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     { id: 'activity', label: 'Activity Logs', icon: History },
@@ -410,22 +428,20 @@ export const SuperAdminHQView: React.FC = () => {
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/70 lg:hidden"
+          className="fixed inset-0 z-50 bg-black/70 lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
       {/* Super Admin Sidebar */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 w-[min(16rem,85vw)] lg:w-64 bg-slate-900 border-r border-slate-800 flex flex-col transition-transform duration-200 ${
+        className={`fixed top-0 bottom-0 left-0 z-50 lg:z-40 w-[min(17.5rem,85vw)] lg:w-64 bg-slate-900 border-r border-slate-800 flex flex-col transition-transform duration-200 ${
           mobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
         }`}
       >
         <div className="h-16 px-5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-indigo-600/30">
-              <Crown className="w-5 h-5 text-amber-100" />
-            </div>
+            <LibraryProLogo size="md" />
             <div>
               <span className="text-sm font-black text-white block leading-tight">
                 LibraryPro HQ
@@ -504,11 +520,16 @@ export const SuperAdminHQView: React.FC = () => {
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white shrink-0"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              className="lg:hidden w-10 h-10 flex items-center justify-center rounded-xl bg-slate-800 text-slate-200 hover:text-white shrink-0 cursor-pointer"
             >
-              <Menu className="w-5 h-5" />
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
+            <div className="lg:hidden shrink-0">
+              <LibraryProLogo size="sm" />
+            </div>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-black text-white capitalize truncate">
                 {selectedLibrary ? `Library Details — ${selectedLibrary.name}` : activeTab.replace('_', ' ')}
@@ -525,11 +546,11 @@ export const SuperAdminHQView: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md shadow-indigo-600/25 transition cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span className="hidden xs:inline sm:inline">Add Library</span>
+            <span className="hidden sm:inline">Add Library</span>
           </button>
         </header>
 
-        <main className="flex-1 p-3 sm:p-8 max-w-7xl w-full mx-auto space-y-6 min-w-0">
+        <main className="flex-1 p-3 pb-24 sm:p-8 sm:pb-24 lg:pb-8 max-w-7xl w-full mx-auto space-y-6 min-w-0">
           {/* Library Details Drill-Down Page */}
           {selectedLibrary ? (
             <LibraryDetailsView
@@ -1022,6 +1043,8 @@ export const SuperAdminHQView: React.FC = () => {
                 setPaymentTargetLibId(undefined);
               }}
             />
+          ) : activeTab === 'upi_settings' ? (
+            <SuperAdminUpiSettingsView showToast={showToast} />
           ) : activeTab === 'features' ? (
             <FeatureMonitoringView />
           ) : activeTab === 'reports' ? (
@@ -1033,6 +1056,44 @@ export const SuperAdminHQView: React.FC = () => {
           )}
         </main>
       </div>
+
+      {/* Super Admin Mobile Bottom Navigation Dock (hidden on desktop) */}
+      <nav
+        aria-label="Super admin mobile navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 mobile-safe-bottom"
+      >
+        <div className="grid grid-cols-5 items-center px-1 pt-1 pb-0.5">
+          {[
+            { id: 'overview', label: 'Home', icon: LayoutDashboard, active: activeTab === 'overview' && !selectedLibrary && !mobileMenuOpen, onClick: () => { setSelectedLibraryId(null); setActiveTab('overview'); } },
+            { id: 'libraries', label: 'Libraries', icon: Building2, active: activeTab === 'libraries' && !selectedLibrary && !mobileMenuOpen, onClick: () => { setSelectedLibraryId(null); setActiveTab('libraries'); } },
+            { id: 'payments', label: 'Payments', icon: Receipt, active: activeTab === 'payments' && !selectedLibrary && !mobileMenuOpen, badge: pendingUpiPaymentsCount > 0, onClick: () => { setSelectedLibraryId(null); setActiveTab('payments'); } },
+            { id: 'upi_settings', label: 'UPI', icon: Smartphone, active: activeTab === 'upi_settings' && !selectedLibrary && !mobileMenuOpen, onClick: () => { setSelectedLibraryId(null); setActiveTab('upi_settings'); } },
+            { id: 'menu', label: 'Menu', icon: Menu, active: mobileMenuOpen, onClick: () => setMobileMenuOpen((v) => !v) },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition cursor-pointer min-h-[48px] ${
+                  item.active ? 'text-indigo-400' : 'text-slate-400 active:bg-slate-800'
+                }`}
+              >
+                <span className={`relative flex items-center justify-center w-8 h-6 rounded-full ${item.active ? 'bg-indigo-500/20' : ''}`}>
+                  <Icon className="w-4.5 h-4.5" />
+                  {item.badge && (
+                    <span className="w-2 h-2 rounded-full bg-amber-400 absolute -top-0.5 right-0.5 ring-2 ring-slate-900" />
+                  )}
+                </span>
+                <span className="text-[10px] font-bold leading-none truncate max-w-full">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* MODAL 1: Add New Library Tenant */}
       {isRegisterModalOpen && (

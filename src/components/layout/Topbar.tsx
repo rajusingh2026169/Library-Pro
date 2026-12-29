@@ -18,15 +18,18 @@ import {
   Flame,
   Building2,
   Crown,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTenant } from '../../context/TenantContext';
 import { Role } from '../../types';
 import { firebaseConfig } from '../../services/firebase';
+import { LibraryProLogo } from '../common/LibraryProLogo';
 
 interface TopbarProps {
   onOpenMobileSidebar: () => void;
+  isMobileSidebarOpen?: boolean;
   onOpenQuickIssue: () => void;
   onOpenQuickReturn: () => void;
   onSelectBookResult?: (bookId: string) => void;
@@ -35,6 +38,7 @@ interface TopbarProps {
 
 export const Topbar: React.FC<TopbarProps> = ({
   onOpenMobileSidebar,
+  isMobileSidebarOpen = false,
   onOpenQuickIssue,
   onOpenQuickReturn,
   onSelectBookResult,
@@ -58,6 +62,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
 
@@ -119,36 +124,79 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   return (
     <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 min-w-0">
-      {/* Left: Mobile hamburger & Search bar */}
+      {/* Left: Mobile hamburger + Mobile Brand Logo + Desktop Search bar */}
       <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-xl">
         <button
+          type="button"
           onClick={onOpenMobileSidebar}
-          aria-label="Open navigation menu"
-          className="lg:hidden p-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition cursor-pointer shrink-0"
+          aria-label={isMobileSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={isMobileSidebarOpen}
+          className="lg:hidden w-10 h-10 flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition cursor-pointer shrink-0"
         >
-          <Menu className="w-5 h-5" />
+          {isMobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
 
-        {/* Global Search with instant autocomplete */}
-        <div ref={searchRef} className="relative flex-1 min-w-0">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onFocus={() => setIsSearchFocused(true)}
-              placeholder={isHindi ? "किताब, ISBN या छात्र खोजें..." : "Search books, ISBN, members..."}
-              className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-100/80 hover:bg-slate-100 focus:bg-white text-xs sm:text-sm text-slate-800 placeholder-slate-400 rounded-xl border border-transparent focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-all outline-hidden"
-            />
+        {/* Mobile Brand Logo (strictly hidden on desktop) */}
+        <div className="lg:hidden flex items-center gap-2 min-w-0">
+          <LibraryProLogo size="sm" />
+          <div className="min-w-0 leading-tight">
+            <span className="text-sm font-black text-slate-900 tracking-tight block truncate">
+              Library<span className="text-amber-600">Pro</span>
+            </span>
+            <span className="text-[10px] font-semibold text-slate-500 block truncate max-w-[120px] sm:max-w-[200px]">
+              {currentLibrary?.name || settings.branchCode || 'Main Campus'}
+            </span>
+          </div>
+        </div>
+
+        {/* Compact Official Logo in Desktop Main Header */}
+        <div className="hidden lg:flex items-center shrink-0 pr-1" title="LibraryPro">
+          <LibraryProLogo size="sm" />
+        </div>
+
+        {/* Global Search with instant autocomplete (always visible on md/lg+, slide-down drawer on phones) */}
+        <div
+          ref={searchRef}
+          className={`${
+            isMobileSearchOpen
+              ? 'fixed top-16 left-0 right-0 z-50 bg-white border-b border-slate-200 shadow-lg p-3 md:static md:p-0 md:border-0 md:shadow-none md:bg-transparent'
+              : 'hidden md:block'
+          } relative flex-1 min-w-0`}
+        >
+          <div className="relative flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                autoFocus={isMobileSearchOpen}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onFocus={() => setIsSearchFocused(true)}
+                placeholder={isHindi ? 'किताब, ISBN या छात्र खोजें...' : 'Search books, ISBN, members...'}
+                className="w-full min-w-0 pl-9 pr-3 py-2 bg-slate-100/80 hover:bg-slate-100 focus:bg-white text-xs sm:text-sm text-slate-800 placeholder-slate-400 rounded-xl border border-transparent focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-all outline-hidden"
+              />
+            </div>
+            {isMobileSearchOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileSearchOpen(false);
+                  setIsSearchFocused(false);
+                }}
+                aria-label="Close search"
+                className="md:hidden p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           {/* Autocomplete dropdown */}
           {isSearchFocused && searchQuery.length >= 2 && (
-            <div className="fixed sm:absolute top-16 sm:top-full left-3 right-3 sm:left-0 sm:right-0 sm:mt-2 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50 max-h-[70vh] overflow-y-auto animate-in fade-in-50 slide-in-from-top-1 duration-150">
+            <div className="fixed sm:absolute top-[7.5rem] md:top-full left-3 right-3 sm:left-0 sm:right-0 md:mt-2 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50 max-h-[65vh] overflow-y-auto animate-in fade-in-50 slide-in-from-top-1 duration-150">
               {searchResults.books.length === 0 && searchResults.members.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-400">
-                  No matching books or members found for "{searchQuery}"
+                  No matching books or members found for &ldquo;{searchQuery}&rdquo;
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -164,6 +212,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                             onClick={() => {
                               onSelectBookResult?.(b.id);
                               setIsSearchFocused(false);
+                              setIsMobileSearchOpen(false);
                               setSearchQuery('');
                             }}
                             className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 transition cursor-pointer"
@@ -201,6 +250,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                             onClick={() => {
                               onSelectMemberResult?.(m.id);
                               setIsSearchFocused(false);
+                              setIsMobileSearchOpen(false);
                               setSearchQuery('');
                             }}
                             className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 transition cursor-pointer"
@@ -228,6 +278,15 @@ export const Topbar: React.FC<TopbarProps> = ({
 
       {/* Right controls */}
       <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+        {/* Mobile Search Toggle Icon (phones only) */}
+        <button
+          type="button"
+          onClick={() => setIsMobileSearchOpen((v) => !v)}
+          aria-label="Search books and members"
+          className="md:hidden w-9 h-9 flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
+        >
+          <Search className="w-4 h-4" />
+        </button>
         {/* Active Library Tenant Info Pill */}
         {currentLibrary && (
           <div className="hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200 text-xs">
@@ -464,7 +523,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           )}
         </div>
 
-        {/* Direct Sign Out Button */}
+        {/* Direct Sign Out Button (hidden on very small phones — available in Profile dropdown & Menu drawer so mobile header stays crisp) */}
         <button
           onClick={async () => {
             try {
@@ -478,7 +537,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               addToast({ type: 'error', title: 'Sign out failed', message: err.message });
             }
           }}
-          className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+          className="hidden sm:inline-flex p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
           title={isHindi ? 'लॉगआउट करें (Sign Out)' : 'Sign Out'}
           aria-label="Sign Out"
         >

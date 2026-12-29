@@ -184,6 +184,7 @@ export const StudentPortalAdminView: React.FC = () => {
   }, [upiPayments, upiFilter]);
   const savedUpiId = (settings?.upiId || '').trim();
   const hasValidSavedUpi = isValidUpiId(savedUpiId);
+  const libraryUpiEnabled = settings?.upiEnabled !== false;
 
   const openProvisionModal = (stu: RRStudent) => {
     setProvisioningStudent(stu);
@@ -434,6 +435,7 @@ export const StudentPortalAdminView: React.FC = () => {
 
         const paymentNotes = [
           `UPI Ref: ${latestSub.paymentReference}`,
+          latestSub.membershipPeriod ? `Period: ${latestSub.membershipPeriod}` : '',
           latestSub.transactionId ? `UTR: ${latestSub.transactionId}` : '',
           `To: ${latestSub.libraryUpiId}`,
           note ? `Note: ${note}` : '',
@@ -768,27 +770,31 @@ export const StudentPortalAdminView: React.FC = () => {
           {/* Configured UPI ID status banner */}
           <div
             className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
-              hasValidSavedUpi
+              hasValidSavedUpi && libraryUpiEnabled
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-amber-50 border-amber-200 text-amber-900'
             }`}
           >
             <div className="flex items-start gap-2.5">
-              {hasValidSavedUpi ? (
+              {hasValidSavedUpi && libraryUpiEnabled ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               ) : (
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               )}
               <div>
                 <p className="font-bold">
-                  {hasValidSavedUpi
-                    ? `Library UPI ID active: ${savedUpiId}`
-                    : 'No Library UPI ID configured yet'}
+                  {!hasValidSavedUpi
+                    ? 'No Library UPI ID configured yet'
+                    : !libraryUpiEnabled
+                    ? `Student UPI payments paused (${savedUpiId})`
+                    : `Library UPI ID active: ${savedUpiId}`}
                 </p>
                 <p className="text-[11px] opacity-90 mt-0.5">
-                  {hasValidSavedUpi
-                    ? `Student "Pay Now" payments are sent directly to ${settings?.upiPayeeName || currentLibrary?.name || 'your library'} (${savedUpiId}) and stay Pending Verification until approved here.`
-                    : 'Save your valid UPI ID under Settings → Billing & Receipt Customization to enable Student Portal "Pay Now" payments.'}
+                  {!hasValidSavedUpi
+                    ? 'Save & verify your UPI ID under Settings → UPI Payment Settings to enable Student Portal "Pay Now" payments.'
+                    : !libraryUpiEnabled
+                    ? 'Re-enable Student UPI Payments under Settings → UPI Payment Settings when ready.'
+                    : `Student "Pay Now" payments are sent directly to ${settings?.upiPayeeName || currentLibrary?.name || 'your library'} (${savedUpiId}) and stay Pending Verification until approved here.`}
                 </p>
               </div>
             </div>

@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { ReadingRoomProvider } from './context/ReadingRoomContext';
 import { Sidebar, NavigationTab } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
+import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { ToastContainer } from './components/common/Toast';
 import { LoginPage } from './components/auth/LoginPage';
 import { TenantProvider, useTenant } from './context/TenantContext';
@@ -163,7 +164,8 @@ function MainApp() {
       >
         {/* Topbar */}
         <Topbar
-          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen((v) => !v)}
+          isMobileSidebarOpen={isMobileSidebarOpen}
           onOpenQuickIssue={() => handleOpenQuickIssue()}
           onOpenQuickReturn={() => handleOpenQuickReturn()}
           onSelectBookResult={handleSelectBookFromSearch}
@@ -174,7 +176,7 @@ function MainApp() {
         <TenantAccessBanner onOpenSubscription={() => setActiveTab('subscription')} />
 
         {/* Dynamic Page Views */}
-        <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 min-w-0 p-3 pb-28 sm:p-6 sm:pb-28 lg:p-8 lg:pb-8 max-w-7xl w-full mx-auto">
           {activeTab === 'dashboard' && (
             <DashboardView
               onNavigate={handleNavigate}
@@ -279,6 +281,20 @@ function MainApp() {
           {activeTab === 'excel_transfer' && <ExcelImportExportView />}
         </main>
       </div>
+
+      {/* Mobile App-Like Bottom Navigation Dock (hidden on desktop) */}
+      <MobileBottomNav
+        activeTab={activeTab}
+        readingRoomSection={readingRoomSection}
+        feesSubTab={feesSubTab}
+        isMenuOpen={isMobileSidebarOpen}
+        onNavigate={handleNavigate}
+        onReadingRoomSectionChange={handleReadingRoomSectionChange}
+        onFeesSubTabChange={setFeesSubTab}
+        onOpenMenu={() => setIsMobileSidebarOpen((v) => !v)}
+        onOpenQuickIssue={() => handleOpenQuickIssue()}
+        onOpenQuickReturn={() => handleOpenQuickReturn()}
+      />
 
       {/* Global Circulation Modals */}
       <IssueBookModal

@@ -172,6 +172,9 @@ export interface LibrarySettings {
   // Per-library Direct UPI payment details (saved by Library Owner)
   upiId?: string;
   upiPayeeName?: string;
+  upiEnabled?: boolean;
+  upiVerified?: boolean;
+  upiVerifiedAt?: string;
 }
 
 export type ActivityAction =
@@ -391,6 +394,12 @@ export interface PlatformSaaSConfig {
   companyName: string;
   companyAddress: string;
   gstNumber?: string;
+  // Separate Super Admin UPI payment details (used ONLY for LibraryPro subscription payments)
+  upiId?: string;
+  upiPayeeName?: string;
+  upiEnabled?: boolean;
+  upiVerified?: boolean;
+  upiUpdatedAt?: string;
   updatedAt: string;
 }
 

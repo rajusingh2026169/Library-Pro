@@ -12,7 +12,6 @@ import {
   History,
   ChevronLeft,
   ChevronRight,
-  BookMarked,
   Sparkles,
   LogOut,
   Clock,
@@ -25,6 +24,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTenant } from '../../context/TenantContext';
+import { LibraryProLogo } from '../common/LibraryProLogo';
 
 export type NavigationTab =
   | 'dashboard'
@@ -198,28 +198,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile overlay */}
       {isMobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs lg:hidden"
           onClick={() => setIsMobileOpen(false)}
         />
       )}
 
       {/* Sidebar container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 flex flex-col bg-slate-900 text-slate-300 transition-all duration-300 ease-in-out border-r border-slate-800 ${
-          isCollapsed ? 'w-20' : 'w-[min(17rem,85vw)] lg:w-68'
+        className={`fixed top-0 bottom-0 left-0 z-50 lg:z-40 flex flex-col bg-slate-900 text-slate-300 transition-all duration-300 ease-in-out border-r border-slate-800 ${
+          isCollapsed ? 'w-20' : 'w-[min(18rem,86vw)] lg:w-68'
         } ${isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}`}
       >
         {/* Brand Header */}
         <div className="h-16 flex items-center justify-between px-4 border-b border-slate-800/80 bg-slate-950/40 shrink-0">
           <div className="flex items-center gap-3 overflow-hidden min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 shrink-0">
-              <BookMarked className="w-5 h-5" />
-            </div>
+            <LibraryProLogo size={isCollapsed ? 'md' : 'lg'} />
             {!isCollapsed && (
               <div className="flex flex-col min-w-0">
                 <span className="text-base font-extrabold text-white tracking-tight flex items-center gap-1.5">
                   LibraryPro
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-amber-500/15 text-amber-300 border border-amber-400/35">
                     Pro
                   </span>
                 </span>
@@ -276,7 +274,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setIsMobileOpen(false);
                 }}
                 title={isCollapsed ? item.label : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer group relative ${
+                className={`w-full flex items-center gap-3 px-3 py-3 lg:py-2.5 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer group relative ${
                   isActive
                     ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                     : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
@@ -340,7 +338,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Footer info card */}
         {!isCollapsed ? (
-          <div className="p-3 border-t border-slate-800/80 bg-slate-950/40">
+          <div className="p-3 mobile-safe-bottom border-t border-slate-800/80 bg-slate-950/40">
             <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800/80 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
