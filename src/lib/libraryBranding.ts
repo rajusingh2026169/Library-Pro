@@ -304,6 +304,10 @@ export function drawWrappedLibraryHeaderPdf(
     libraryName: string;
     reportTitle: string;
     subtitle?: string;
+    address?: string;
+    phone?: string;
+    email?: string;
+    gstNumber?: string;
     marginX?: number;
     startY?: number;
   }
@@ -323,7 +327,23 @@ export function drawWrappedLibraryHeaderPdf(
     const wrappedName = doc.splitTextToSize(fullName, maxWidth) as string[];
     const nameLineHeight = titleFontSize * 0.44;
     doc.text(wrappedName, marginX, cursorY);
-    cursorY += wrappedName.length * nameLineHeight + 1.5;
+    cursorY += wrappedName.length * nameLineHeight + 1.2;
+  }
+
+  const contactParts = [
+    normalizeText(opts.address),
+    normalizeText(opts.phone) ? `Tel: ${normalizeText(opts.phone)}` : '',
+    normalizeText(opts.email) ? `Email: ${normalizeText(opts.email)}` : '',
+    normalizeText(opts.gstNumber) ? `GSTIN: ${normalizeText(opts.gstNumber)}` : '',
+  ].filter(Boolean);
+
+  if (contactParts.length > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    const wrappedContact = doc.splitTextToSize(contactParts.join('  |  '), maxWidth) as string[];
+    doc.text(wrappedContact, marginX, cursorY);
+    cursorY += wrappedContact.length * 3.5 + 1.5;
   }
 
   const cleanReportTitle = normalizeText(opts.reportTitle);
@@ -351,3 +371,4 @@ export function drawWrappedLibraryHeaderPdf(
   doc.line(marginX, cursorY, pageWidth - marginX, cursorY);
   return cursorY + 4;
 }
+

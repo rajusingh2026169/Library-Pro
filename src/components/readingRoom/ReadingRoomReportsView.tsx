@@ -17,11 +17,10 @@ import { useApp } from '../../context/AppContext';
 import { useTenant } from '../../context/TenantContext';
 import {
   getFullLibraryName,
-  getLibrarySubtitle,
   getLibraryContactInfo,
   getLibraryFilenamePrefix,
-  getResponsiveTitleSizeClass,
 } from '../../lib/libraryBranding';
+import { PrintableLibraryHeader } from '../common/PrintableLibraryHeader';
 import { RRPayment, RRStudent } from '../../types/readingRoom';
 
 interface ReadingRoomReportsViewProps {
@@ -38,9 +37,7 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
   const { currentLibrary } = useTenant();
 
   const fullLibraryName = getFullLibraryName(currentLibrary, settings);
-  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
   const contact = getLibraryContactInfo(settings, currentLibrary);
-  const contactLine = [contact.address, contact.phone, contact.email].filter(Boolean).join(' • ');
 
   const [activeReportTab, setActiveReportTab] = useState<'fees' | 'dues' | 'attendance' | 'expiries'>('fees');
   const [feeSearch, setFeeSearch] = useState('');
@@ -150,30 +147,18 @@ export const ReadingRoomReportsView: React.FC<ReadingRoomReportsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Print-Only Dynamic Registered Library Letterhead */}
-      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
+      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4 print-keep-together">
         <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            {fullLibraryName && (
-              <h1
-                className={`font-black text-slate-900 uppercase ${getResponsiveTitleSizeClass(
-                  fullLibraryName,
-                  'report'
-                )}`}
-              >
-                {fullLibraryName}
-              </h1>
-            )}
-            {librarySubtitle && (
-              <p className="text-xs font-bold text-indigo-800 mt-0.5 break-words whitespace-normal">
-                {librarySubtitle}
-              </p>
-            )}
-            {contactLine && (
-              <p className="text-[10px] text-slate-500 mt-0.5 break-words whitespace-normal">
-                {contactLine}
-              </p>
-            )}
-          </div>
+          <PrintableLibraryHeader
+            currentLibrary={currentLibrary}
+            settings={settings}
+            variant="report"
+            align="left"
+            showLogo
+            showGst
+            showBranchCode
+            className="min-w-0 flex-1"
+          />
           <div className="text-right text-[10px] text-slate-600 shrink-0">
             <span className="font-bold uppercase tracking-wider block text-slate-900">
               {reportTabLabel}

@@ -9,6 +9,7 @@ import {
   ReadingRoomMetrics,
   ShiftType,
   RRDiscountType,
+  StudentGender,
 } from '../types/readingRoom';
 import { calculatePricingBreakdown } from '../lib/pricing';
 import { getCanonicalPhoneKey, normalizeMobileNumber } from '../lib/phone';
@@ -25,6 +26,7 @@ import {
   query,
   where,
   writeBatch,
+  runTransaction,
   sanitizeForFirestore,
   OperationType,
 } from '../services/firebase';
@@ -47,14 +49,24 @@ interface FeeBreakdownInput {
 
 interface RegisterStudentInput {
   name: string;
+  firstName?: string;
+  lastName?: string;
+  dateOfBirth?: string;
+  gender?: StudentGender;
   mobile: string;
   countryCode?: string;
   email?: string;
   address: string;
+  city?: string;
+  state?: string;
+  pinCode?: string;
   fatherOrGuardianName?: string;
   bloodGroup?: string;
   shift: ShiftType;
+  registrationDate?: string;
   joiningDate: string;
+  expiryDate?: string;
+  monthlyFee?: number;
   planId: string;
   allottedSeatId?: string;
   photoUrl?: string;
@@ -65,6 +77,45 @@ interface RegisterStudentInput {
   specialDiscountValue?: number;
   specialDiscountNote?: string;
   initialPayment?: FeeBreakdownInput;
+}
+
+interface AllotSeatOptions {
+  shift?: ShiftType;
+  allowReassign?: boolean;
+}
+
+export interface SyncMemberSeatParams {
+  memberCode: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  dateOfBirth?: string;
+  gender?: StudentGender;
+  address?: string;
+  city?: string;
+  state?: string;
+  pinCode?: string;
+  photoUrl?: string;
+  joinDate: string;
+  expiryDate: string;
+  planId?: string;
+  planName?: string;
+  monthlyFee?: number;
+  status?: 'active' | 'suspended' | 'expired';
+  notes?: string;
+  seatId?: string | null;
+  shift: ShiftType;
+  previousSeatId?: string | null;
+  existingRrStudentId?: string | null;
+}
+
+export interface SyncMemberSeatResult {
+  success: boolean;
+  error?: string;
+  allottedSeatId?: string | null;
+  allottedSeatNumber?: string | null;
+  shift?: ShiftType | null;
+  rrStudentId?: string;
 }
 
 interface ReadingRoomContextType {
@@ -83,7 +134,8 @@ interface ReadingRoomContextType {
   deactivateStudent: (id: string) => Promise<{ success: boolean; error?: string }>;
 
   // Seat Actions
-  allotSeat: (seatId: string, studentId: string) => Promise<{ success: boolean; error?: string }>;
+  allotSeat: (seatId: string, studentId: string, options?: AllotSeatOptions) => Promise<{ success: boolean; error?: string }>;
+  syncMemberSeatAssignment: (params: SyncMemberSeatParams) => Promise<SyncMemberSeatResult>;
   vacateSeat: (seatId: string) => Promise<{ success: boolean; error?: string }>;
   setSeatStatus: (seatId: string, status: RRSeat['status']) => Promise<{ success: boolean; error?: string }>;
   addSeat: (seatData: Omit<RRSeat, 'id'>) => Promise<{ success: boolean; error?: string }>;
@@ -116,8 +168,9 @@ interface ReadingRoomContextType {
   checkOutStudent: (studentId: string) => Promise<{ success: boolean; error?: string }>;
   markAttendance: (record: Omit<RRAttendance, 'id'>) => Promise<{ success: boolean; error?: string }>;
 
-  // Helper
+  // Helpers
   generateNextReceiptNumber: () => string;
+  generateNextStudentCode: () => string;
 }
 
 const ReadingRoomContext = createContext<ReadingRoomContextType | undefined>(undefined);
@@ -397,6 +450,28 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     return `RCP-RR-${year}-${count}`;
   };
 
+  // Collision-free Student ID Generator: RR-YYYY-NNN
+  const generateNextStudentCode = (): string => {
+    const year = new Date().getFullYear();
+    const prefix = `RR-${year}-`;
+    let maxSeq = 0;
+    students.forEach((s) => {
+      const code = String(s.studentId || '');
+      if (code.startsWith(prefix)) {
+        const num = parseInt(code.slice(prefix.length), 10);
+        if (Number.isFinite(num) && num > maxSeq) maxSeq = num;
+      } else {
+        const m = code.match(/(\d+)$/);
+        if (m && students.length < 1) {
+          const num = parseInt(m[1], 10);
+          if (Number.isFinite(num) && num > maxSeq) maxSeq = num;
+        }
+      }
+    });
+    const nextSeq = Math.max(maxSeq + 1, students.length + 1);
+    return `${prefix}${nextSeq.toString().padStart(3, '0')}`;
+  };
+
   // Metrics computation
   const metrics = useMemo<ReadingRoomMetrics>(() => {
     const totalStudents = students.length;
@@ -484,29 +559,57 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
       const selectedPlan = plans.find((p) => p.id === data.planId) || plans[0];
       const duration = selectedPlan ? selectedPlan.durationDays : 30;
+      const todayIso = new Date().toISOString().split('T')[0];
 
-      const startDate = new Date(data.joiningDate || new Date());
-      const expiry = new Date(startDate);
-      expiry.setDate(expiry.getDate() + duration);
-      const expiryDateStr = expiry.toISOString().split('T')[0];
+      const joiningDateStr = data.joiningDate || todayIso;
+      const registrationDateStr = data.registrationDate || todayIso;
+      const computedExpiry = (() => {
+        if (data.expiryDate) return data.expiryDate;
+        const startDate = new Date(joiningDateStr);
+        if (Number.isNaN(startDate.getTime())) {
+          const fallback = new Date();
+          fallback.setDate(fallback.getDate() + duration);
+          return fallback.toISOString().split('T')[0];
+        }
+        startDate.setDate(startDate.getDate() + duration);
+        return startDate.toISOString().split('T')[0];
+      })();
 
-      const year = new Date().getFullYear();
-      const codeIndex = students.length + 1;
-      const studentCode = `RR-${year}-${codeIndex.toString().padStart(3, '0')}`;
+      const firstName = (data.firstName || '').trim();
+      const lastName = (data.lastName || '').trim();
+      const fullName = (data.name || `${firstName} ${lastName}`).replace(/\s+/g, ' ').trim();
+      if (!fullName) {
+        return { success: false, error: 'Please enter the student name.' };
+      }
+
+      const studentCode = generateNextStudentCode();
       const newStudentId = `stu_rr_${Date.now()}`;
 
       let allottedSeat: RRSeat | undefined;
       if (data.allottedSeatId) {
         allottedSeat = seats.find((s) => s.id === data.allottedSeatId);
-        if (allottedSeat && allottedSeat.status === 'occupied') {
-          return { success: false, error: `Seat ${allottedSeat.seatNumber} is already occupied by another active student!` };
+        if (!allottedSeat) {
+          return { success: false, error: 'Selected seat was not found in this library.' };
+        }
+        if (allottedSeat.status !== 'available' || Boolean(allottedSeat.currentStudentId)) {
+          const reason =
+            allottedSeat.status === 'occupied'
+              ? `occupied by ${allottedSeat.currentStudentName || 'another student'}`
+              : allottedSeat.status === 'reserved'
+              ? 'reserved / on hold'
+              : 'blocked / under maintenance';
+          return {
+            success: false,
+            error: `Seat ${allottedSeat.seatNumber} is currently ${reason} and cannot be assigned.`,
+          };
         }
       }
 
       const initPay = data.initialPayment;
+      const basePlanFee = selectedPlan?.fee ?? 0;
       const calcInit = initPay
         ? calculatePricingBreakdown({
-            basePrice: initPay.baseAmount ?? selectedPlan.fee,
+            basePrice: initPay.baseAmount ?? basePlanFee,
             discountType:
               initPay.discountType ||
               (initPay.discount && initPay.discount > 0 ? 'fixed' : 'none'),
@@ -519,8 +622,14 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
 
       const initialPaid = initPay ? initPay.amount : 0;
       const discount = calcInit ? calcInit.discountAmount : 0;
-      const netPayable = calcInit ? calcInit.finalAmount : selectedPlan.fee;
+      const netPayable = calcInit ? calcInit.finalAmount : basePlanFee;
       const due = Math.max(0, netPayable - initialPaid);
+      const computedMonthlyFee =
+        data.monthlyFee !== undefined && Number.isFinite(Number(data.monthlyFee))
+          ? Math.max(0, Number(data.monthlyFee))
+          : duration > 0
+          ? Math.round((basePlanFee / duration) * 30)
+          : basePlanFee;
 
       const nowIso = new Date().toISOString();
       const consentGranted = data.whatsappConsent === true;
@@ -528,23 +637,32 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         id: newStudentId,
         libraryId: libId,
         studentId: studentCode,
-        name: data.name.trim(),
-        photoUrl: data.photoUrl || '',
+        name: fullName,
+        firstName: firstName || fullName.split(' ')[0] || '',
+        lastName: lastName || fullName.split(' ').slice(1).join(' ') || '',
+        dateOfBirth: data.dateOfBirth?.trim() || '',
+        gender: data.gender || undefined,
+        photoUrl: data.photoUrl?.trim() || '',
         mobile: phoneCheck.nationalDigits,
         countryCode: phoneCheck.countryCode,
         email: data.email?.trim() || '',
         address: data.address.trim(),
+        city: data.city?.trim() || '',
+        state: data.state?.trim() || '',
+        pinCode: data.pinCode?.trim() || '',
         fatherOrGuardianName: data.fatherOrGuardianName?.trim() || '',
         bloodGroup: data.bloodGroup || '',
         shift: data.shift || 'full_day',
-        joiningDate: data.joiningDate || new Date().toISOString().split('T')[0],
-        expiryDate: expiryDateStr,
+        registrationDate: registrationDateStr,
+        joiningDate: joiningDateStr,
+        expiryDate: computedExpiry,
         planId: selectedPlan.id,
         planName: selectedPlan.name,
         planType: selectedPlan.planType,
+        monthlyFee: computedMonthlyFee,
         allottedSeatId: allottedSeat ? allottedSeat.id : undefined,
         allottedSeatNumber: allottedSeat ? allottedSeat.seatNumber : undefined,
-        feeAmount: selectedPlan.fee,
+        feeAmount: basePlanFee,
         paidAmount: initialPaid,
         dueAmount: due,
         specialDiscountType: data.specialDiscountType || 'none',
@@ -561,16 +679,36 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         updatedAt: nowIso,
       };
 
-      await setDoc(doc(firestore, 'rr_students', newStudentId), sanitizeForFirestore(newStudent));
-
+      const studentRef = doc(firestore, 'rr_students', newStudentId);
       if (allottedSeat) {
+        const seatRef = doc(firestore, 'rr_seats', allottedSeat.id);
         const seatUpdate = {
           status: 'occupied' as const,
           currentStudentId: newStudentId,
+          currentStudentCode: studentCode,
           currentStudentName: newStudent.name,
+          assignedShift: newStudent.shift,
           allottedAt: newStudent.joiningDate,
         };
-        await updateDoc(doc(firestore, 'rr_seats', allottedSeat.id), sanitizeForFirestore(seatUpdate));
+        await runTransaction(firestore, async (tx) => {
+          const freshSeat = await tx.get(seatRef);
+          if (!freshSeat.exists()) {
+            throw new Error('Selected seat no longer exists.');
+          }
+          const seatData = freshSeat.data() as RRSeat;
+          if (seatData.libraryId && seatData.libraryId !== libId) {
+            throw new Error('Selected seat does not belong to this library.');
+          }
+          if (seatData.status !== 'available' || Boolean(seatData.currentStudentId)) {
+            throw new Error(
+              `Seat ${seatData.seatNumber} is no longer available. Please choose another vacant seat.`
+            );
+          }
+          tx.set(studentRef, sanitizeForFirestore(newStudent));
+          tx.update(seatRef, sanitizeForFirestore(seatUpdate));
+        });
+      } else {
+        await setDoc(studentRef, sanitizeForFirestore(newStudent));
       }
 
       let generatedReceipt: RRPayment | undefined;
@@ -603,9 +741,9 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
           gstInclusive: calcInit.gstInclusive,
           gstAmount: calcInit.gstAmount,
           paymentMethod: initPay.paymentMethod,
-          paymentDate: new Date().toISOString().split('T')[0],
+          paymentDate: todayIso,
           periodStart: newStudent.joiningDate,
-          periodEnd: expiryDateStr,
+          periodEnd: computedExpiry,
           collectedBy: 'Library Desk',
           notes: 'Admission initial fee payment',
         };
@@ -622,7 +760,9 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
                   ...s,
                   status: 'occupied',
                   currentStudentId: newStudentId,
+                  currentStudentCode: studentCode,
                   currentStudentName: newStudent.name,
+                  assignedShift: newStudent.shift,
                   allottedAt: newStudent.joiningDate,
                 }
               : s
@@ -728,49 +868,149 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     }
   };
 
-  // 4. Allot Seat (Enforce strictly single student per seat)
-  const allotSeat = async (seatId: string, studentId: string) => {
+  // 4. Allot Seat (Atomic transaction: strictly single student per seat & single active seat per student)
+  const allotSeat = async (seatId: string, studentId: string, options?: AllotSeatOptions) => {
     const blocked = checkWriteAllowed('blockSeatChanges');
     if (blocked) return { success: false, error: blocked };
+    if (!currentLibraryId) return { success: false, error: 'No active library selected.' };
     try {
+      const libId = currentLibraryId;
       const targetSeat = seats.find((s) => s.id === seatId);
       if (!targetSeat) return { success: false, error: 'Seat does not exist.' };
 
-      if (targetSeat.status === 'occupied' && targetSeat.currentStudentId !== studentId) {
+      if (targetSeat.libraryId && targetSeat.libraryId !== libId) {
+        return { success: false, error: 'Selected seat does not belong to the active library.' };
+      }
+
+      if (targetSeat.status !== 'available' || (targetSeat.currentStudentId && targetSeat.currentStudentId !== studentId)) {
+        const reason =
+          targetSeat.status === 'occupied'
+            ? `already occupied by ${targetSeat.currentStudentName || 'another student'}`
+            : targetSeat.status === 'reserved'
+            ? 'currently reserved / on hold'
+            : 'blocked / under maintenance';
         return {
           success: false,
-          error: `Seat ${targetSeat.seatNumber} is already occupied by ${targetSeat.currentStudentName || 'another student'}. Vacate it first.`,
+          error: `Seat ${targetSeat.seatNumber} is ${reason}. Choose an available seat.`,
         };
       }
 
       const targetStudent = students.find((s) => s.id === studentId);
       if (!targetStudent) return { success: false, error: 'Student does not exist.' };
-
-      // If student already has another seat, vacate previous seat
-      if (targetStudent.allottedSeatId && targetStudent.allottedSeatId !== seatId) {
-        await vacateSeat(targetStudent.allottedSeatId);
+      if (targetStudent.libraryId && targetStudent.libraryId !== libId) {
+        return { success: false, error: 'Selected student does not belong to the active library.' };
       }
 
-      // 1. Update seat
+      // Guard against duplicate active seat allocations
+      const otherHeldSeat = seats.find(
+        (s) => s.id !== seatId && s.currentStudentId === targetStudent.id
+      );
+      const existingSeatId =
+        targetStudent.allottedSeatId && targetStudent.allottedSeatId !== seatId
+          ? targetStudent.allottedSeatId
+          : otherHeldSeat?.id;
+
+      if (existingSeatId && !options?.allowReassign) {
+        const existingSeatNum =
+          seats.find((s) => s.id === existingSeatId)?.seatNumber ||
+          targetStudent.allottedSeatNumber ||
+          existingSeatId;
+        return {
+          success: false,
+          error: `${targetStudent.name} (${targetStudent.studentId}) is already assigned to Seat ${existingSeatNum}. Vacate that seat first before assigning a new one.`,
+        };
+      }
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const nowIso = new Date().toISOString();
+      const effectiveShift: ShiftType = options?.shift || targetStudent.shift || 'full_day';
+
+      const seatRef = doc(firestore, 'rr_seats', seatId);
+      const studentRef = doc(firestore, 'rr_students', studentId);
+
       const seatUpdate = {
         status: 'occupied' as const,
         currentStudentId: targetStudent.id,
+        currentStudentCode: targetStudent.studentId,
         currentStudentName: targetStudent.name,
-        allottedAt: new Date().toISOString().split('T')[0],
+        assignedShift: effectiveShift,
+        allottedAt: todayStr,
       };
-      await updateDoc(doc(firestore, 'rr_seats', seatId), seatUpdate);
-
-      // 2. Update student
       const studentUpdate = {
         allottedSeatId: targetSeat.id,
         allottedSeatNumber: targetSeat.seatNumber,
-        updatedAt: new Date().toISOString(),
+        shift: effectiveShift,
+        updatedAt: nowIso,
       };
-      await updateDoc(doc(firestore, 'rr_students', studentId), studentUpdate);
 
-      // Local update
+      await runTransaction(firestore, async (tx) => {
+        const freshSeatSnap = await tx.get(seatRef);
+        const freshStudentSnap = await tx.get(studentRef);
+        if (!freshSeatSnap.exists()) throw new Error('Seat does not exist.');
+        if (!freshStudentSnap.exists()) throw new Error('Student does not exist.');
+
+        const freshSeat = freshSeatSnap.data() as RRSeat;
+        const freshStudent = freshStudentSnap.data() as RRStudent;
+
+        if (freshSeat.libraryId && freshSeat.libraryId !== libId) {
+          throw new Error('Cross-library seat assignment is not allowed.');
+        }
+        if (freshStudent.libraryId && freshStudent.libraryId !== libId) {
+          throw new Error('Cross-library student assignment is not allowed.');
+        }
+        if (
+          freshSeat.status !== 'available' ||
+          (freshSeat.currentStudentId && freshSeat.currentStudentId !== studentId)
+        ) {
+          throw new Error(
+            `Seat ${freshSeat.seatNumber} is no longer available (${freshSeat.status}).`
+          );
+        }
+
+        const freshPrevSeatId =
+          freshStudent.allottedSeatId && freshStudent.allottedSeatId !== seatId
+            ? freshStudent.allottedSeatId
+            : existingSeatId;
+
+        if (freshPrevSeatId && !options?.allowReassign) {
+          throw new Error(
+            `${freshStudent.name} already holds Seat ${freshStudent.allottedSeatNumber || freshPrevSeatId}. Vacate it first.`
+          );
+        }
+
+        if (freshPrevSeatId && options?.allowReassign) {
+          const prevSeatRef = doc(firestore, 'rr_seats', freshPrevSeatId);
+          tx.update(prevSeatRef, {
+            status: 'available',
+            currentStudentId: null,
+            currentStudentCode: null,
+            currentStudentName: null,
+            assignedShift: null,
+            allottedAt: null,
+          });
+        }
+
+        tx.update(seatRef, seatUpdate);
+        tx.update(studentRef, studentUpdate);
+      });
+
+      // Local optimistic update
       setSeats((prev) =>
-        prev.map((s) => (s.id === seatId ? { ...s, ...seatUpdate } : s))
+        prev.map((s) => {
+          if (s.id === seatId) return { ...s, ...seatUpdate };
+          if (existingSeatId && options?.allowReassign && s.id === existingSeatId) {
+            return {
+              ...s,
+              status: 'available',
+              currentStudentId: undefined,
+              currentStudentCode: undefined,
+              currentStudentName: undefined,
+              assignedShift: undefined,
+              allottedAt: undefined,
+            };
+          }
+          return s;
+        })
       );
       setStudents((prev) =>
         prev.map((s) => (s.id === studentId ? { ...s, ...studentUpdate } : s))
@@ -780,6 +1020,323 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
     } catch (err: any) {
       console.error('Error allotting seat:', err);
       return { success: false, error: err?.message || 'Failed to allot seat.' };
+    }
+  };
+
+  // 4b. Sync seat allocation from Student Registration Form (creates/links rr_students without duplicates & atomically updates rr_seats)
+  const syncMemberSeatAssignment = async (params: SyncMemberSeatParams): Promise<SyncMemberSeatResult> => {
+    const requestedSeatId = params.seatId || null;
+    const prevSeatId = params.previousSeatId || null;
+
+    if (!currentLibraryId) {
+      if (requestedSeatId) {
+        return { success: false, error: 'No active library selected for seat assignment.' };
+      }
+      return { success: true };
+    }
+
+    const libId = currentLibraryId;
+    const codeKey = params.memberCode.trim().toLowerCase();
+    const emailKey = params.email.trim().toLowerCase();
+    const phoneCheck = normalizeMobileNumber(params.phone || '', '+91');
+    const phoneKey = phoneCheck.valid ? phoneCheck.e164Digits : '';
+
+    // Find existing linked rr_students record to prevent duplicates
+    const matchedStudent =
+      (params.existingRrStudentId ? students.find((s) => s.id === params.existingRrStudentId) : undefined) ||
+      students.find((s) => s.studentId.trim().toLowerCase() === codeKey) ||
+      (phoneKey
+        ? students.find((s) => getCanonicalPhoneKey(s.mobile, s.countryCode || '+91') === phoneKey)
+        : undefined) ||
+      (emailKey ? students.find((s) => (s.email || '').trim().toLowerCase() === emailKey) : undefined);
+
+    const effectivePrevSeatId = prevSeatId || matchedStudent?.allottedSeatId || null;
+
+    // Nothing to change on reading room seats if neither requesting a seat nor vacating one
+    if (!requestedSeatId && !effectivePrevSeatId && !matchedStudent) {
+      return { success: true, allottedSeatId: null, allottedSeatNumber: null, shift: null };
+    }
+
+    const blocked = checkWriteAllowed(requestedSeatId || effectivePrevSeatId ? 'blockSeatChanges' : 'blockStudentAdmissions');
+    if (blocked) {
+      return { success: false, error: blocked };
+    }
+
+    const nowIso = new Date().toISOString();
+    const todayStr = nowIso.split('T')[0];
+
+    const mappedStatus: RRStudent['status'] =
+      params.status === 'expired'
+        ? 'expired'
+        : params.status === 'suspended'
+        ? 'inactive'
+        : 'active';
+
+    const profileUpdates: Partial<RRStudent> = {
+      name: params.fullName.trim(),
+      dateOfBirth: params.dateOfBirth || undefined,
+      gender: params.gender || undefined,
+      email: params.email.trim().toLowerCase(),
+      mobile: phoneCheck.valid ? phoneCheck.nationalDigits : params.phone.trim(),
+      countryCode: phoneCheck.valid ? phoneCheck.countryCode : '+91',
+      address: params.address?.trim() || '',
+      city: params.city?.trim() || undefined,
+      state: params.state?.trim() || undefined,
+      pinCode: params.pinCode?.trim() || undefined,
+      photoUrl: params.photoUrl || '',
+      joiningDate: params.joinDate || todayStr,
+      expiryDate: params.expiryDate || todayStr,
+      planId: params.planId || matchedStudent?.planId || 'custom',
+      planName: params.planName || matchedStudent?.planName || 'Standard Plan',
+      monthlyFee: params.monthlyFee ?? matchedStudent?.monthlyFee,
+      shift: params.shift || matchedStudent?.shift || 'full_day',
+      status: mappedStatus,
+      notes: params.notes?.trim() || matchedStudent?.notes || '',
+      updatedAt: nowIso,
+    };
+
+    try {
+      // Case A: Clear seat assignment (vacate previous seat)
+      if (!requestedSeatId) {
+        if (effectivePrevSeatId || matchedStudent) {
+          await runTransaction(firestore, async (tx) => {
+            if (effectivePrevSeatId) {
+              const oldSeatRef = doc(firestore, 'rr_seats', effectivePrevSeatId);
+              const oldSeatSnap = await tx.get(oldSeatRef);
+              if (oldSeatSnap.exists()) {
+                const oldSeatData = oldSeatSnap.data() as RRSeat;
+                if (
+                  (!oldSeatData.libraryId || oldSeatData.libraryId === libId) &&
+                  (!matchedStudent || !oldSeatData.currentStudentId || oldSeatData.currentStudentId === matchedStudent.id)
+                ) {
+                  tx.update(oldSeatRef, {
+                    status: 'available',
+                    currentStudentId: null,
+                    currentStudentCode: null,
+                    currentStudentName: null,
+                    assignedShift: null,
+                    allottedAt: null,
+                  });
+                }
+              }
+            }
+            if (matchedStudent) {
+              const stuRef = doc(firestore, 'rr_students', matchedStudent.id);
+              tx.update(
+                stuRef,
+                sanitizeForFirestore({
+                  ...profileUpdates,
+                  allottedSeatId: null,
+                  allottedSeatNumber: null,
+                })
+              );
+            }
+          });
+
+          if (effectivePrevSeatId) {
+            setSeats((prev) =>
+              prev.map((s) =>
+                s.id === effectivePrevSeatId
+                  ? {
+                      ...s,
+                      status: 'available',
+                      currentStudentId: undefined,
+                      currentStudentCode: undefined,
+                      currentStudentName: undefined,
+                      assignedShift: undefined,
+                      allottedAt: undefined,
+                    }
+                  : s
+              )
+            );
+          }
+          if (matchedStudent) {
+            setStudents((prev) =>
+              prev.map((s) =>
+                s.id === matchedStudent.id
+                  ? { ...s, ...profileUpdates, allottedSeatId: undefined, allottedSeatNumber: undefined }
+                  : s
+              )
+            );
+          }
+        }
+        return {
+          success: true,
+          allottedSeatId: null,
+          allottedSeatNumber: null,
+          shift: null,
+          rrStudentId: matchedStudent?.id,
+        };
+      }
+
+      // Case B: Assign or reassign to a selected available seat
+      const targetSeat = seats.find((s) => s.id === requestedSeatId);
+      if (!targetSeat) {
+        return { success: false, error: 'Selected seat was not found in this library.' };
+      }
+      if (targetSeat.libraryId && targetSeat.libraryId !== libId) {
+        return { success: false, error: 'Selected seat does not belong to this library.' };
+      }
+
+      const rrStudentId = matchedStudent?.id || `stu_rr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const isAlreadySameHolder =
+        targetSeat.currentStudentId === rrStudentId ||
+        (Boolean(params.memberCode) &&
+          (targetSeat.currentStudentCode || '').trim().toLowerCase() === codeKey);
+
+      if (!isAlreadySameHolder && (targetSeat.status !== 'available' || Boolean(targetSeat.currentStudentId))) {
+        return {
+          success: false,
+          error: `Seat ${targetSeat.seatNumber} is no longer available. Please choose another vacant seat.`,
+        };
+      }
+
+      const seatRef = doc(firestore, 'rr_seats', requestedSeatId);
+      const studentRef = doc(firestore, 'rr_students', rrStudentId);
+
+      const seatUpdate = {
+        status: 'occupied' as const,
+        currentStudentId: rrStudentId,
+        currentStudentCode: params.memberCode.trim().toUpperCase(),
+        currentStudentName: params.fullName.trim(),
+        assignedShift: params.shift,
+        allottedAt: todayStr,
+      };
+
+      const selectedPlan = params.planId ? plans.find((p) => p.id === params.planId) : undefined;
+      const feeNum = params.monthlyFee ?? selectedPlan?.fee ?? matchedStudent?.feeAmount ?? 0;
+
+      const newStudentDoc: RRStudent = matchedStudent
+        ? {
+            ...matchedStudent,
+            ...profileUpdates,
+            allottedSeatId: targetSeat.id,
+            allottedSeatNumber: targetSeat.seatNumber,
+            shift: params.shift,
+          }
+        : {
+            id: rrStudentId,
+            libraryId: libId,
+            studentId: params.memberCode.trim().toUpperCase(),
+            name: params.fullName.trim(),
+            dateOfBirth: params.dateOfBirth || undefined,
+            gender: params.gender || undefined,
+            mobile: phoneCheck.valid ? phoneCheck.nationalDigits : params.phone.trim(),
+            countryCode: phoneCheck.valid ? phoneCheck.countryCode : '+91',
+            email: params.email.trim().toLowerCase(),
+            address: params.address?.trim() || '',
+            city: params.city?.trim() || undefined,
+            state: params.state?.trim() || undefined,
+            pinCode: params.pinCode?.trim() || undefined,
+            photoUrl: params.photoUrl || '',
+            shift: params.shift,
+            registrationDate: params.joinDate || todayStr,
+            joiningDate: params.joinDate || todayStr,
+            expiryDate: params.expiryDate || todayStr,
+            planId: params.planId || 'custom',
+            planName: params.planName || selectedPlan?.name || 'Standard Plan',
+            planType: selectedPlan?.planType || 'monthly',
+            monthlyFee: feeNum,
+            allottedSeatId: targetSeat.id,
+            allottedSeatNumber: targetSeat.seatNumber,
+            feeAmount: feeNum,
+            paidAmount: 0,
+            dueAmount: feeNum,
+            status: mappedStatus,
+            notes: params.notes?.trim() || '',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+
+      await runTransaction(firestore, async (tx) => {
+        const freshSeatSnap = await tx.get(seatRef);
+        if (!freshSeatSnap.exists()) {
+          throw new Error('Selected seat no longer exists.');
+        }
+        const freshSeat = freshSeatSnap.data() as RRSeat;
+        if (freshSeat.libraryId && freshSeat.libraryId !== libId) {
+          throw new Error('Cross-library seat assignment is not allowed.');
+        }
+        const freshIsSameHolder =
+          freshSeat.currentStudentId === rrStudentId ||
+          (Boolean(codeKey) && (freshSeat.currentStudentCode || '').trim().toLowerCase() === codeKey);
+
+        if (!freshIsSameHolder && (freshSeat.status !== 'available' || Boolean(freshSeat.currentStudentId))) {
+          throw new Error(`Seat ${freshSeat.seatNumber} is no longer available (${freshSeat.status}).`);
+        }
+
+        // Release student's previously held seat if changing to a different seat
+        if (effectivePrevSeatId && effectivePrevSeatId !== requestedSeatId) {
+          const prevSeatRef = doc(firestore, 'rr_seats', effectivePrevSeatId);
+          const prevSeatSnap = await tx.get(prevSeatRef);
+          if (prevSeatSnap.exists()) {
+            const prevSeatData = prevSeatSnap.data() as RRSeat;
+            if (!prevSeatData.libraryId || prevSeatData.libraryId === libId) {
+              tx.update(prevSeatRef, {
+                status: 'available',
+                currentStudentId: null,
+                currentStudentCode: null,
+                currentStudentName: null,
+                assignedShift: null,
+                allottedAt: null,
+              });
+            }
+          }
+        }
+
+        if (matchedStudent) {
+          tx.update(
+            studentRef,
+            sanitizeForFirestore({
+              ...profileUpdates,
+              allottedSeatId: targetSeat.id,
+              allottedSeatNumber: targetSeat.seatNumber,
+              shift: params.shift,
+            })
+          );
+        } else {
+          tx.set(studentRef, sanitizeForFirestore(newStudentDoc));
+        }
+
+        tx.update(seatRef, seatUpdate);
+      });
+
+      // Local optimistic update
+      setSeats((prev) =>
+        prev.map((s) => {
+          if (s.id === requestedSeatId) return { ...s, ...seatUpdate };
+          if (effectivePrevSeatId && effectivePrevSeatId !== requestedSeatId && s.id === effectivePrevSeatId) {
+            return {
+              ...s,
+              status: 'available',
+              currentStudentId: undefined,
+              currentStudentCode: undefined,
+              currentStudentName: undefined,
+              assignedShift: undefined,
+              allottedAt: undefined,
+            };
+          }
+          return s;
+        })
+      );
+
+      setStudents((prev) => {
+        if (matchedStudent) {
+          return prev.map((s) => (s.id === rrStudentId ? newStudentDoc : s));
+        }
+        return [newStudentDoc, ...prev];
+      });
+
+      return {
+        success: true,
+        allottedSeatId: targetSeat.id,
+        allottedSeatNumber: targetSeat.seatNumber,
+        shift: params.shift,
+        rrStudentId,
+      };
+    } catch (err: any) {
+      console.error('Error syncing student seat assignment:', err);
+      return { success: false, error: err?.message || 'Failed to assign seat.' };
     }
   };
 
@@ -796,7 +1353,9 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
       const seatUpdate = {
         status: 'available' as const,
         currentStudentId: null,
+        currentStudentCode: null,
         currentStudentName: null,
+        assignedShift: null,
         allottedAt: null,
       };
       await updateDoc(doc(firestore, 'rr_seats', seatId), seatUpdate);
@@ -823,7 +1382,9 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
                 ...s,
                 status: 'available',
                 currentStudentId: undefined,
+                currentStudentCode: undefined,
                 currentStudentName: undefined,
+                assignedShift: undefined,
                 allottedAt: undefined,
               }
             : s
@@ -1390,6 +1951,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         updateStudent,
         deactivateStudent,
         allotSeat,
+        syncMemberSeatAssignment,
         vacateSeat,
         setSeatStatus,
         addSeat,
@@ -1405,6 +1967,7 @@ export const ReadingRoomProvider: React.FC<{ children: ReactNode }> = ({ childre
         checkOutStudent,
         markAttendance,
         generateNextReceiptNumber,
+        generateNextStudentCode,
       }}
     >
       {children}

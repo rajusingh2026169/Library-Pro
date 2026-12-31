@@ -44,13 +44,26 @@ export interface Member {
   libraryId: string;
   memberCode: string; // e.g. "MEM-2026-001"
   fullName: string;
+  dateOfBirth?: string;
+  gender?: 'male' | 'female' | 'other' | 'prefer_not_to_say';
   email: string;
   phone: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  pinCode?: string;
   memberType: MemberType;
   department: string; // e.g. "Computer Science & Eng"
   status: MemberStatus;
   joinDate: string;
   expiryDate: string;
+  planId?: string;
+  planName?: string;
+  monthlyFee?: number;
+  allottedSeatId?: string | null;
+  allottedSeatNumber?: string | null;
+  shift?: 'morning' | 'evening' | 'night' | 'full_day' | null;
+  rrStudentId?: string;
   maxLoansAllowed: number;
   currentLoansCount: number;
   outstandingFines: number;

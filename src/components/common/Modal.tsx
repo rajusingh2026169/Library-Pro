@@ -53,13 +53,13 @@ export const Modal: React.FC<ModalProps> = ({
       />
 
       {/* Center container */}
-      <div className="flex min-h-full items-center justify-center p-2.5 sm:p-4 text-center">
+      <div className="flex min-h-full items-start sm:items-center justify-center p-2.5 sm:p-4 text-center print:block print:p-0">
         <div
-          className={`relative transform overflow-hidden rounded-2xl bg-white text-left shadow-2xl transition-all sm:my-8 w-full ${widthClasses[maxWidth]} border border-slate-200/80 animate-scale-in`}
+          className={`relative transform overflow-hidden rounded-2xl bg-white text-left shadow-2xl transition-all my-auto sm:my-8 w-full ${widthClasses[maxWidth]} border border-slate-200/80 animate-scale-in print:overflow-visible print:shadow-none print:border-none print:rounded-none print:max-w-full print:my-0`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4 bg-slate-50/50">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4 bg-slate-50/50 print:hidden">
             <div className="min-w-0">
               <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight break-words">{title}</h3>
               {subtitle && <p className="text-xs text-slate-500 mt-0.5 break-words">{subtitle}</p>}
@@ -74,7 +74,7 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="px-4 py-4 sm:px-6 sm:py-5 max-h-[calc(90vh-96px)] overflow-y-auto">{children}</div>
+          <div className="px-4 py-4 sm:px-6 sm:py-5 max-h-[calc(92dvh-88px)] overflow-y-auto overscroll-contain print:max-h-none print:overflow-visible print:p-0">{children}</div>
         </div>
       </div>
     </div>

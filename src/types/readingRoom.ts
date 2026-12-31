@@ -34,23 +34,34 @@ export interface RROffer {
   updatedAt: string;
 }
 
+export type StudentGender = 'male' | 'female' | 'other' | 'prefer_not_to_say';
+
 export interface RRStudent {
   id: string;
   libraryId?: string;
   studentId: string; // e.g. RR-2026-001
   name: string;
+  firstName?: string;
+  lastName?: string;
+  dateOfBirth?: string; // YYYY-MM-DD
+  gender?: StudentGender;
   photoUrl: string;
   mobile: string;
   email?: string;
   address: string;
+  city?: string;
+  state?: string;
+  pinCode?: string;
   fatherOrGuardianName?: string;
   bloodGroup?: string;
   shift: ShiftType;
-  joiningDate: string; // YYYY-MM-DD
+  registrationDate?: string; // YYYY-MM-DD
+  joiningDate: string; // YYYY-MM-DD (Membership Start Date)
   expiryDate: string; // YYYY-MM-DD
   planId: string;
   planName: string;
   planType: PlanType;
+  monthlyFee?: number;
   allottedSeatId?: string;
   allottedSeatNumber?: string;
   feeAmount: number;
@@ -81,7 +92,9 @@ export interface RRSeat {
   section: string; // e.g. "Silent Zone", "AC Hall"
   status: SeatStatus;
   currentStudentId?: string;
+  currentStudentCode?: string;
   currentStudentName?: string;
+  assignedShift?: ShiftType;
   allottedAt?: string;
   hasSocket: boolean;
   hasLight: boolean;

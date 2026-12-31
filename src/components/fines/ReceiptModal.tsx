@@ -3,13 +3,8 @@ import { Modal } from '../common/Modal';
 import { FineRecord } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useTenant } from '../../context/TenantContext';
-import {
-  getFullLibraryName,
-  getLibrarySubtitle,
-  getLibraryContactInfo,
-  getResponsiveTitleSizeClass,
-} from '../../lib/libraryBranding';
-import { Printer, CheckCircle, BookMarked } from 'lucide-react';
+import { PrintableLibraryHeader } from '../common/PrintableLibraryHeader';
+import { Printer } from 'lucide-react';
 
 interface ReceiptModalProps {
   isOpen: boolean;
@@ -27,16 +22,6 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
   if (!fine) return null;
 
-  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
-  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
-  const contact = getLibraryContactInfo(settings, currentLibrary);
-  const contactLine = [
-    contact.phone ? `Tel: ${contact.phone}` : '',
-    contact.email ? `Email: ${contact.email}` : '',
-  ]
-    .filter(Boolean)
-    .join(' • ');
-
   const handlePrint = () => {
     window.print();
   };
@@ -45,29 +30,21 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     <Modal isOpen={isOpen} onClose={onClose} title="Official Fine Payment Receipt" maxWidth="md">
       <div className="space-y-6">
         {/* Printable Receipt Container */}
-        <div id="printable-receipt" className="bg-white p-6 rounded-2xl border-2 border-dashed border-slate-300 text-xs text-slate-800 space-y-4 shadow-xs">
+        <div
+          id="printable-receipt"
+          data-print-surface="a4"
+          className="bg-white p-4 sm:p-6 rounded-2xl border-2 border-dashed border-slate-300 text-xs text-slate-800 space-y-4 shadow-xs print-keep-together print:border print:border-slate-400"
+        >
           {/* Header */}
-          <div className="text-center border-b border-slate-200 pb-4">
-            <div className="inline-flex p-2 rounded-xl bg-indigo-50 text-indigo-700 mb-1">
-              <BookMarked className="w-6 h-6" />
-            </div>
-            {fullLibraryName && (
-              <h2 className={`font-extrabold text-slate-900 ${getResponsiveTitleSizeClass(fullLibraryName, 'receipt')}`}>
-                {fullLibraryName}
-              </h2>
-            )}
-            {librarySubtitle && (
-              <h3 className="text-xs font-bold text-indigo-600 mt-0.5 break-words whitespace-normal">
-                {librarySubtitle}
-              </h3>
-            )}
-            {contact.address && (
-              <p className="text-[10px] text-slate-400 mt-1 break-words whitespace-normal">{contact.address}</p>
-            )}
-            {contactLine && (
-              <p className="text-[10px] text-slate-400 break-words whitespace-normal">{contactLine}</p>
-            )}
-          </div>
+          <PrintableLibraryHeader
+            currentLibrary={currentLibrary}
+            settings={settings}
+            variant="receipt"
+            align="center"
+            showLogo
+            showGst
+            className="border-b border-slate-200 pb-4"
+          />
 
           {/* Receipt Meta */}
           <div className="flex items-center justify-between text-[11px] bg-slate-50 p-2.5 rounded-lg border border-slate-100">
@@ -141,7 +118,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-2 print:hidden">
           <button
             onClick={onClose}
             className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"

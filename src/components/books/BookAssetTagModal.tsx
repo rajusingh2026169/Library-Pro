@@ -3,7 +3,7 @@ import { X, Printer, Download, BookOpen, Layers, Check, Copy, Tag, MapPin } from
 import { Book } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useTenant } from '../../context/TenantContext';
-import { getFullLibraryName, getResponsiveTitleSizeClass } from '../../lib/libraryBranding';
+import { PrintableLibraryHeader } from '../common/PrintableLibraryHeader';
 import { QRCodeView } from '../common/QRCodeView';
 
 interface BookAssetTagModalProps {
@@ -23,8 +23,6 @@ export const BookAssetTagModal: React.FC<BookAssetTagModalProps> = ({
   const [labelSize, setLabelSize] = useState<'standard' | 'compact' | 'spine'>('standard');
 
   if (!isOpen || !book) return null;
-
-  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
 
   const handlePrint = () => {
     window.print();
@@ -48,10 +46,10 @@ export const BookAssetTagModal: React.FC<BookAssetTagModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 animate-scale-in">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2.5 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto overscroll-contain print:static print:p-0 print:bg-white">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full my-auto overflow-hidden border border-slate-200 animate-scale-in print:shadow-none print:border-none print:rounded-none print:max-w-full print:my-0">
         {/* Top Header */}
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between print:hidden">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-600/60 flex items-center justify-center border border-indigo-400">
               <Tag className="w-4 h-4 text-indigo-200" />
@@ -127,23 +125,27 @@ export const BookAssetTagModal: React.FC<BookAssetTagModalProps> = ({
         </div>
 
         {/* Printable Asset Tag Container */}
-        <div className="p-6 bg-slate-100/90 max-h-[60vh] overflow-y-auto">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          data-print-surface="a4"
+          className="p-4 sm:p-6 bg-slate-100/90 max-h-[65dvh] overflow-y-auto overscroll-contain print:p-0 print:bg-white print:max-h-none print:overflow-visible"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-4">
             {copiesToRender.map(({ copyNum, accessionId, qrPayload }) => (
               <div
                 key={copyNum}
-                className="bg-white rounded-xl border-2 border-dashed border-slate-300 p-4 shadow-sm flex flex-col justify-between relative hover:border-indigo-400 transition"
+                className="bg-white rounded-xl border-2 border-dashed border-slate-300 p-4 shadow-sm flex flex-col justify-between relative hover:border-indigo-400 transition print-keep-together"
               >
-                {/* Header with Full Registered Library Name */}
+                {/* Header with Official Logo & Full Registered Library Name */}
                 <div className="border-b border-slate-200 pb-2 mb-2 flex items-start justify-between gap-2">
-                  <span
-                    className={`font-black uppercase tracking-wide text-indigo-900 flex-1 min-w-0 ${getResponsiveTitleSizeClass(
-                      fullLibraryName,
-                      'tag'
-                    )}`}
-                  >
-                    {fullLibraryName}
-                  </span>
+                  <PrintableLibraryHeader
+                    currentLibrary={currentLibrary}
+                    settings={settings}
+                    variant="tag"
+                    align="left"
+                    showLogo
+                    showGst={false}
+                    className="flex-1 min-w-0"
+                  />
                   <span className="text-[9px] font-mono font-bold bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-100 shrink-0 whitespace-nowrap">
                     COPY {copyNum} / {book.totalCopies || 1}
                   </span>

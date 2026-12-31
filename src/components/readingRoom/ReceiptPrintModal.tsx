@@ -3,12 +3,7 @@ import { X, Printer, Receipt, CheckCircle, MapPin, Phone, Mail, Building } from 
 import { RRPayment } from '../../types/readingRoom';
 import { useApp } from '../../context/AppContext';
 import { useTenant } from '../../context/TenantContext';
-import {
-  getFullLibraryName,
-  getLibrarySubtitle,
-  getLibraryContactInfo,
-  getResponsiveTitleSizeClass,
-} from '../../lib/libraryBranding';
+import { PrintableLibraryHeader } from '../common/PrintableLibraryHeader';
 
 interface ReceiptPrintModalProps {
   isOpen: boolean;
@@ -25,10 +20,6 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
   const { currentLibrary } = useTenant();
 
   if (!isOpen || !receipt) return null;
-
-  const fullLibraryName = getFullLibraryName(currentLibrary, settings);
-  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
-  const contact = getLibraryContactInfo(settings, currentLibrary);
 
   const handlePrint = () => {
     window.print();
@@ -64,46 +55,19 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
         <div className="p-3 sm:p-8 bg-slate-50 flex justify-center print:p-0 print:bg-white">
           <div
             id="printable-fee-receipt"
+            data-print-surface="a4"
             className="w-full bg-white p-4 sm:p-8 rounded-xl border border-slate-300 shadow-md relative text-slate-800 print:shadow-none print:border-none"
           >
             {/* Header */}
-            <div className="border-b-2 border-slate-800 pb-4 text-center">
-              <div className="flex items-start justify-center gap-2 text-indigo-700 font-extrabold uppercase tracking-tight">
-                <Building className="w-5 h-5 shrink-0 mt-0.5" />
-                <span className={getResponsiveTitleSizeClass(fullLibraryName, 'receipt')}>
-                  {fullLibraryName}
-                </span>
-              </div>
-              {librarySubtitle && (
-                <p className="text-xs text-slate-600 mt-1 font-medium break-words whitespace-normal">
-                  {librarySubtitle}
-                </p>
-              )}
-              {(contact.address || contact.phone || contact.email) && (
-                <p className="text-[11px] text-slate-500 mt-1 flex items-center justify-center gap-x-4 gap-y-1 flex-wrap">
-                  {contact.address && (
-                    <span className="inline-flex items-center gap-1 break-words whitespace-normal">
-                      <MapPin className="w-3 h-3 shrink-0" /> {contact.address}
-                    </span>
-                  )}
-                  {contact.phone && (
-                    <span className="inline-flex items-center gap-1">
-                      <Phone className="w-3 h-3 shrink-0" /> {contact.phone}
-                    </span>
-                  )}
-                  {contact.email && (
-                    <span className="inline-flex items-center gap-1 break-all">
-                      <Mail className="w-3 h-3 shrink-0" /> {contact.email}
-                    </span>
-                  )}
-                </p>
-              )}
-              {contact.gstNumber && (
-                <p className="text-[10px] font-mono font-bold text-slate-600 mt-1">
-                  GSTIN: {contact.gstNumber}
-                </p>
-              )}
-            </div>
+            <PrintableLibraryHeader
+              currentLibrary={currentLibrary}
+              settings={settings}
+              variant="receipt"
+              align="center"
+              showLogo
+              showGst
+              className="border-b-2 border-slate-800 pb-4 print-keep-together"
+            />
 
             {/* Receipt Meta */}
             <div className="py-3 sm:py-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 text-xs border-b border-dashed border-slate-300">
@@ -249,7 +213,7 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
             </div>
 
             {/* Payment Method Badge */}
-            <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-emerald-50 rounded-lg border border-emerald-200 text-xs">
+            <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-emerald-50 rounded-lg border border-emerald-200 text-xs print-keep-together">
               <div className="flex items-center gap-2 text-emerald-800">
                 <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span className="font-bold">Payment Status: Confirmed & Paid</span>
@@ -260,7 +224,7 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
             </div>
 
             {/* Signatures */}
-            <div className="mt-8 sm:mt-10 pt-4 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-6 text-xs">
+            <div className="mt-8 sm:mt-10 pt-4 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-6 text-xs print-keep-together">
               <div>
                 <span className="text-[10px] text-slate-400 block">Received By:</span>
                 <span className="font-bold text-slate-700">{receipt.collectedBy || 'Admin Desk'}</span>
@@ -274,7 +238,7 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
             </div>
 
             {/* Footer note */}
-            <div className="mt-6 text-center text-[10px] text-slate-400 border-t border-slate-200 pt-2">
+            <div className="mt-6 text-center text-[10px] text-slate-400 border-t border-slate-200 pt-2 print-keep-together">
               This is a computer-generated fee receipt. Please preserve it for desk inspection.
             </div>
           </div>

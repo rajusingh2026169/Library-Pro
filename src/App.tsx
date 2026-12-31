@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
-import { ReadingRoomProvider } from './context/ReadingRoomContext';
+import { ReadingRoomProvider, useReadingRoom } from './context/ReadingRoomContext';
 import { Sidebar, NavigationTab } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
@@ -26,7 +26,7 @@ import { BooksList } from './components/books/BooksList';
 import { BookFormModal } from './components/books/BookFormModal';
 import { BookDetailsModal } from './components/books/BookDetailsModal';
 import { MembersList } from './components/members/MembersList';
-import { MemberFormModal } from './components/members/MemberFormModal';
+import { MemberFormModal, MemberFormPayload, SeatAssignmentSelection } from './components/members/MemberFormModal';
 import { MemberDetailsModal } from './components/members/MemberDetailsModal';
 import { ActiveLoansList } from './components/circulation/ActiveLoansList';
 import { IssueBookModal } from './components/circulation/IssueBookModal';
@@ -49,6 +49,7 @@ import { Book, Member, FineRecord } from './types';
 
 function MainApp() {
   const { books, members, fines, addBook, updateBook, addMember, updateMember } = useApp();
+  const { syncMemberSeatAssignment, vacateSeat } = useReadingRoom();
 
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
   const [readingRoomSection, setReadingRoomSection] = useState<ReadingRoomSection>('management');
@@ -148,6 +149,117 @@ function MainApp() {
 
   const handleReceiptGenerated = (fine: FineRecord) => {
     setViewingReceiptFine(fine);
+  };
+
+  const handleMemberFormSubmit = async (
+    data: MemberFormPayload,
+    seatSelection: SeatAssignmentSelection
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (editingMember) {
+      const needsSeatSync =
+        Boolean(seatSelection.seatId) ||
+        Boolean(editingMember.allottedSeatId) ||
+        Boolean(editingMember.rrStudentId);
+
+      let seatResult: Awaited<ReturnType<typeof syncMemberSeatAssignment>> = { success: true };
+      if (needsSeatSync) {
+        seatResult = await syncMemberSeatAssignment({
+          memberCode: data.memberCode,
+          fullName: data.fullName,
+          phone: data.phone,
+          email: data.email,
+          dateOfBirth: data.dateOfBirth,
+          gender: data.gender,
+          address: data.address,
+          city: data.city,
+          state: data.state,
+          pinCode: data.pinCode,
+          photoUrl: data.photoUrl,
+          joinDate: data.joinDate,
+          expiryDate: data.expiryDate,
+          planId: data.planId,
+          planName: data.planName,
+          monthlyFee: data.monthlyFee,
+          status: data.status,
+          notes: data.notes,
+          seatId: seatSelection.seatId,
+          shift: seatSelection.shift,
+          previousSeatId: editingMember.allottedSeatId,
+          existingRrStudentId: editingMember.rrStudentId,
+        });
+        if (!seatResult.success) {
+          return { success: false, error: seatResult.error || 'Failed to update seat assignment.' };
+        }
+      }
+
+      const updateRes = updateMember(editingMember.id, {
+        ...data,
+        allottedSeatId: seatResult.allottedSeatId ?? null,
+        allottedSeatNumber: seatResult.allottedSeatNumber ?? null,
+        shift: seatResult.shift ?? null,
+        rrStudentId: seatResult.rrStudentId ?? editingMember.rrStudentId,
+      });
+      return updateRes.success ? { success: true } : { success: false, error: 'Failed to update student.' };
+    }
+
+    // Creating a new student: verify uniqueness before allocating a seat
+    if (members.some((m) => m.memberCode.trim().toLowerCase() === data.memberCode.trim().toLowerCase())) {
+      return { success: false, error: `Student ID "${data.memberCode}" is already in use.` };
+    }
+
+    let allottedSeatId: string | null = null;
+    let allottedSeatNumber: string | null = null;
+    let assignedShift: SeatAssignmentSelection['shift'] | null = null;
+    let rrStudentId: string | undefined;
+
+    if (seatSelection.seatId) {
+      const seatResult = await syncMemberSeatAssignment({
+        memberCode: data.memberCode,
+        fullName: data.fullName,
+        phone: data.phone,
+        email: data.email,
+        dateOfBirth: data.dateOfBirth,
+        gender: data.gender,
+        address: data.address,
+        city: data.city,
+        state: data.state,
+        pinCode: data.pinCode,
+        photoUrl: data.photoUrl,
+        joinDate: data.joinDate,
+        expiryDate: data.expiryDate,
+        planId: data.planId,
+        planName: data.planName,
+        monthlyFee: data.monthlyFee,
+        status: data.status,
+        notes: data.notes,
+        seatId: seatSelection.seatId,
+        shift: seatSelection.shift,
+      });
+      if (!seatResult.success) {
+        return { success: false, error: seatResult.error || 'Failed to allocate selected seat.' };
+      }
+      allottedSeatId = seatResult.allottedSeatId ?? null;
+      allottedSeatNumber = seatResult.allottedSeatNumber ?? null;
+      assignedShift = seatResult.shift ?? seatSelection.shift;
+      rrStudentId = seatResult.rrStudentId;
+    }
+
+    const addRes = addMember({
+      ...data,
+      allottedSeatId,
+      allottedSeatNumber,
+      shift: assignedShift,
+      rrStudentId,
+    });
+
+    if (!addRes.success) {
+      if (allottedSeatId) {
+        await vacateSeat(allottedSeatId);
+      }
+      return { success: false, error: addRes.error || 'Failed to register student.' };
+    }
+
+    return { success: true };
   };
 
   return (
@@ -345,13 +457,7 @@ function MainApp() {
           setIsMemberFormOpen(false);
           setEditingMember(null);
         }}
-        onSubmit={(data) => {
-          if (editingMember) {
-            updateMember(editingMember.id, data);
-          } else {
-            addMember(data);
-          }
-        }}
+        onSubmit={handleMemberFormSubmit}
         initialData={editingMember}
         existingCount={members.length}
       />

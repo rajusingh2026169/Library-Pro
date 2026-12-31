@@ -228,9 +228,21 @@ export function calculateStudentPendingFee(params: {
 export function downloadVerifiedReceiptFile(params: {
   libraryName: string;
   libraryCode?: string;
+  libraryAddress?: string;
+  libraryPhone?: string;
+  libraryEmail?: string;
+  libraryLogoUrl?: string;
   payment: RRPayment;
 }): void {
-  const { libraryName, libraryCode, payment } = params;
+  const {
+    libraryName,
+    libraryCode,
+    libraryAddress,
+    libraryPhone,
+    libraryEmail,
+    libraryLogoUrl,
+    payment,
+  } = params;
   const safeName = (s: string) =>
     String(s || '')
       .replace(/&/g, '&amp;')
@@ -239,6 +251,22 @@ export function downloadVerifiedReceiptFile(params: {
       .replace(/"/g, '&quot;');
 
   const cleanLibraryName = String(libraryName || '').replace(/\s+/g, ' ').trim();
+  const cleanAddress = String(libraryAddress || '').replace(/\s+/g, ' ').trim();
+  const cleanPhone = String(libraryPhone || '').replace(/\s+/g, ' ').trim();
+  const cleanEmail = String(libraryEmail || '').replace(/\s+/g, ' ').trim();
+  const contactLine = [
+    cleanAddress,
+    cleanPhone ? `Tel: ${cleanPhone}` : '',
+    cleanEmail ? `Email: ${cleanEmail}` : '',
+  ]
+    .filter(Boolean)
+    .map(safeName)
+    .join(' • ');
+  const resolvedLogo =
+    libraryLogoUrl ||
+    (typeof window !== 'undefined'
+      ? `${window.location.origin}/assets/aistudio/Library_Pro_Academic_Emblem_86082372.png`
+      : '');
   const safePrefix = (libraryCode || cleanLibraryName || 'Library')
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '') || 'Library';
@@ -249,30 +277,40 @@ export function downloadVerifiedReceiptFile(params: {
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${cleanLibraryName ? `${safeName(cleanLibraryName)} — ` : ''}Receipt ${safeName(payment.receiptNumber)}</title>
 <style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; margin: 0; padding: 32px; color: #0f172a; }
-  .card { max-width: 560px; margin: 0 auto; background: #fff; border: 2px solid #4f46e5; border-radius: 16px; overflow: hidden; }
-  .head { background: #1e1b4b; color: #fff; padding: 20px 24px; }
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; margin: 0; padding: 24px 16px; color: #0f172a; }
+  .card { max-width: 640px; margin: 0 auto; background: #fff; border: 2px solid #4f46e5; border-radius: 16px; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
+  .head { background: #1e1b4b; color: #fff; padding: 20px 24px; display: flex; align-items: flex-start; gap: 14px; }
+  .logo { width: 48px; height: 48px; border-radius: 10px; background: #fff; padding: 2px; object-fit: contain; flex-shrink: 0; }
+  .head-text { min-width: 0; flex: 1; }
   .head .lib-name { margin: 0; font-size: ${libFontSize}; font-weight: 800; line-height: 1.3; letter-spacing: 0.01em; color: #fff; white-space: normal; word-wrap: break-word; overflow-wrap: anywhere; }
-  .head .lib-code { display: inline-block; margin-top: 4px; color: #c7d2fe; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-  .head h1 { margin: 10px 0 0; font-size: 14px; font-weight: 700; color: #a5b4fc; text-transform: uppercase; letter-spacing: 0.06em; }
-  .body { padding: 24px; }
-  .row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+  .head .lib-contact { margin: 5px 0 0; font-size: 11px; line-height: 1.4; color: #e0e7ff; word-wrap: break-word; overflow-wrap: anywhere; }
+  .head .lib-code { display: inline-block; margin-top: 4px; color: #c7d2fe; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .head h1 { margin: 10px 0 0; font-size: 13px; font-weight: 700; color: #a5b4fc; text-transform: uppercase; letter-spacing: 0.06em; }
+  .body { padding: 20px 24px; }
+  .row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #e2e8f0; font-size: 13px; flex-wrap: wrap; }
   .label { color: #64748b; flex-shrink: 0; }
   .value { font-weight: 700; text-align: right; word-break: break-word; }
-  .total { display: flex; justify-content: space-between; padding: 16px 0 4px; font-size: 18px; font-weight: 900; color: #047857; }
+  .total { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 0 4px; font-size: 18px; font-weight: 900; color: #047857; }
   .badge { display: inline-block; margin-top: 12px; padding: 4px 10px; border-radius: 999px; background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 700; text-transform: uppercase; }
   .foot { background: #f1f5f9; padding: 12px 24px; font-size: 11px; color: #475569; text-align: center; word-wrap: break-word; overflow-wrap: anywhere; }
-  @media print { body { background: #fff; padding: 0; } .card { border-width: 1px; max-width: 100%; } }
+  @media print { body { background: #fff; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .card { border-width: 1px; max-width: 100%; border-radius: 8px; } }
 </style>
 </head>
 <body>
   <div class="card">
     <div class="head">
-      ${cleanLibraryName ? `<p class="lib-name">${safeName(cleanLibraryName)}</p>` : ''}
-      ${libraryCode ? `<span class="lib-code">Code: ${safeName(libraryCode)}</span>` : ''}
-      <h1>Official Verified Fee Receipt</h1>
+      ${resolvedLogo ? `<img class="logo" src="${safeName(resolvedLogo)}" alt="Library Logo" onerror="this.style.display='none'" />` : ''}
+      <div class="head-text">
+        ${cleanLibraryName ? `<p class="lib-name">${safeName(cleanLibraryName)}</p>` : ''}
+        ${contactLine ? `<p class="lib-contact">${contactLine}</p>` : ''}
+        ${libraryCode ? `<span class="lib-code">Code: ${safeName(libraryCode)}</span>` : ''}
+        <h1>Official Verified Fee Receipt</h1>
+      </div>
     </div>
     <div class="body">
       <div class="row"><span class="label">Receipt Number</span><span class="value">${safeName(payment.receiptNumber)}</span></div>

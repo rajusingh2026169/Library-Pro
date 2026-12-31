@@ -47,44 +47,121 @@
 }
 
 @media print {
-  .no-print, nav, aside, header, .print\:hidden {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  .no-print,
+  nav,
+  aside,
+  header,
+  .print\:hidden {
     display: none !important;
   }
+
   .print-only {
     display: block !important;
   }
+
+  html,
   body {
-    background: white !important;
+    background: #ffffff !important;
     color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+
   /* Reset layout constraints and sidebar margins */
-  html, body, #root, main, div[class*="lg:pl-"] {
+  #root,
+  main,
+  div[class*="lg:pl-"] {
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    position: static !important;
+  }
+
+  /* When a printable modal/surface is open, print ONLY that document cleanly */
+  body:has([data-print-surface]) *:not(:has([data-print-surface])):not([data-print-surface]):not([data-print-surface] *) {
+    display: none !important;
+  }
+
+  [data-print-surface] {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+  }
+
+  /* Keep card-sized documents centered and intact on a single page */
+  [data-print-surface="card"] {
+    max-width: 96mm !important;
+    margin: 10mm auto !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Remove viewport height caps & scroll clipping on all printable ancestors */
+  div[class*="max-h-"],
+  div[class*="overflow-y-auto"],
+  div[class*="overflow-x-auto"],
+  div[class*="overflow-hidden"] {
+    max-height: none !important;
     overflow: visible !important;
   }
-  /* Ensure clean table pagination in PDF */
+
+  /* Ensure clean multi-page pagination */
   table {
     page-break-inside: auto !important;
+    break-inside: auto !important;
     width: 100% !important;
     border-collapse: collapse !important;
   }
+
   thead {
     display: table-header-group !important;
   }
+
   tfoot {
     display: table-footer-group !important;
   }
-  tr {
+
+  tr,
+  img,
+  svg,
+  canvas,
+  figure,
+  .print-keep-together {
+    break-inside: avoid !important;
     page-break-inside: avoid !important;
-    page-break-after: auto !important;
   }
-  @page {
-    margin: 1cm;
-    size: auto;
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
   }
 }
+

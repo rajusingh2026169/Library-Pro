@@ -625,7 +625,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateMember = (id: string, updates: Partial<Member>) => {
-    const updatedPayload = { ...updates, updatedAt: new Date().toISOString() };
+    const updatedPayload = sanitizeForFirestore({ ...updates, updatedAt: new Date().toISOString() });
     setMembers((prev) =>
       prev.map((m) => (m.id === id ? { ...m, ...updatedPayload } : m))
     );

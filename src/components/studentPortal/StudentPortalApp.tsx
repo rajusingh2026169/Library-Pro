@@ -49,6 +49,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { QRCodeView } from '../common/QRCodeView';
 import { LibraryProLogo } from '../common/LibraryProLogo';
+import { PrintableLibraryHeader } from '../common/PrintableLibraryHeader';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { StudentSeatSwapSection } from './StudentSeatSwapSection';
 import {
@@ -80,7 +81,6 @@ import {
   getLibraryContactInfo,
   getLibraryFilenamePrefix,
   getLibrarySubtitle,
-  getResponsiveTitleSizeClass,
 } from '../../lib/libraryBranding';
 
 type PortalTab =
@@ -694,7 +694,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       const qrDataUrl = await QRCode.toDataURL(qrPayload, { width: 320, margin: 2 });
       const canvas = document.createElement('canvas');
       canvas.width = 720;
-      canvas.height = 440;
+      canvas.height = 476;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
@@ -705,7 +705,7 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
 
       ctx.fillStyle = '#1e1b4b';
-      ctx.fillRect(8, 8, canvas.width - 16, 128);
+      ctx.fillRect(8, 8, canvas.width - 16, 134);
       const headerResult = drawWrappedLibraryNameOnCanvas(ctx, fullLibraryName || '', {
         x: 32,
         y: 36,
@@ -718,30 +718,58 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
       });
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 26px sans-serif';
-      const subtitleY = Math.min(118, Math.max(88, headerResult.bottomY + 34));
+      const subtitleY = Math.min(122, Math.max(88, headerResult.bottomY + 34));
       ctx.fillText('STUDENT IDENTITY CARD', 32, subtitleY);
 
       ctx.fillStyle = '#0f172a';
       ctx.font = 'bold 26px sans-serif';
-      ctx.fillText(student.name, 32, 182);
+      ctx.fillText(student.name, 32, 188);
       ctx.fillStyle = '#4338ca';
       ctx.font = 'bold 18px monospace';
-      ctx.fillText(`ID: ${student.studentId}`, 32, 214);
+      ctx.fillText(`ID: ${student.studentId}`, 32, 220);
 
       ctx.fillStyle = '#334155';
       ctx.font = '16px sans-serif';
-      ctx.fillText(`Plan: ${student.planName}`, 32, 256);
-      ctx.fillText(`Seat: ${student.allottedSeatNumber || 'Unassigned'}`, 32, 288);
+      ctx.fillText(`Plan: ${student.planName}`, 32, 260);
+      ctx.fillText(`Seat: ${student.allottedSeatNumber || 'Unassigned'}`, 32, 290);
       ctx.fillText(`Mobile: ${student.mobile}`, 32, 320);
-      ctx.fillText(`Valid Upto: ${student.expiryDate}`, 32, 352);
-      ctx.fillText(`Status: ${student.status.toUpperCase()}`, 32, 384);
+      ctx.fillText(`Valid Upto: ${student.expiryDate}`, 32, 350);
+      ctx.fillText(`Status: ${student.status.toUpperCase()}`, 32, 380);
+
+      const contactLine = [
+        libraryContact.address,
+        libraryContact.phone ? `Tel: ${libraryContact.phone}` : '',
+        libraryContact.email,
+      ]
+        .filter(Boolean)
+        .join('  •  ');
+      if (contactLine) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(8, 412, canvas.width - 16, 56);
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(8, 412);
+        ctx.lineTo(canvas.width - 8, 412);
+        ctx.stroke();
+        drawWrappedLibraryNameOnCanvas(ctx, contactLine, {
+          x: 24,
+          y: 436,
+          maxWidth: canvas.width - 48,
+          maxLines: 2,
+          initialFontSize: 12,
+          minFontSize: 9,
+          color: '#475569',
+          weight: 'normal',
+        });
+      }
 
       const img = new Image();
       img.onload = () => {
-        ctx.drawImage(img, 490, 160, 195, 195);
+        ctx.drawImage(img, 490, 166, 195, 195);
         ctx.fillStyle = '#64748b';
         ctx.font = 'bold 13px monospace';
-        ctx.fillText(student.studentId, 520, 378);
+        ctx.fillText(student.studentId, 520, 384);
 
         const safePrefix = getLibraryFilenamePrefix(fullLibraryName, libraryCode);
         const a = document.createElement('a');
@@ -1748,6 +1776,9 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                                     downloadVerifiedReceiptFile({
                                       libraryName: fullLibraryName,
                                       libraryCode: libraryContact.branchCode || libraryCode,
+                                      libraryAddress: libraryContact.address,
+                                      libraryPhone: libraryContact.phone,
+                                      libraryEmail: libraryContact.email,
                                       payment: p,
                                     })
                                   }
@@ -1834,24 +1865,25 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
         {/* 6. MY DIGITAL ID CARD */}
         {activeTab === 'id_card' && student && (
           <div className="flex flex-col items-center gap-4">
-            <div className="w-full max-w-[400px] bg-white rounded-2xl border-2 border-indigo-600 shadow-lg overflow-hidden">
-              <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white px-5 py-4 text-center">
-                {fullLibraryName && (
-                  <span
-                    className={`tracking-wider uppercase font-extrabold text-indigo-200 block ${getResponsiveTitleSizeClass(
-                      fullLibraryName,
-                      'card'
-                    )}`}
-                  >
-                    {fullLibraryName}
-                  </span>
-                )}
-                {librarySubtitle && (
-                  <span className="text-[9px] font-semibold text-indigo-300/90 block mt-0.5 break-words whitespace-normal">
-                    {librarySubtitle}
-                  </span>
-                )}
-                <h3 className="text-base font-black mt-1">DIGITAL STUDENT ID CARD</h3>
+            <div
+              data-print-surface="card"
+              className="w-full max-w-[400px] bg-white rounded-2xl border-2 border-indigo-600 shadow-lg overflow-hidden print-keep-together"
+            >
+              <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white px-4 py-4">
+                <PrintableLibraryHeader
+                  libraryNameOverride={fullLibraryName}
+                  libraryCodeOverride={libraryCode}
+                  settings={librarySettings}
+                  variant="card"
+                  theme="dark"
+                  align="center"
+                  showLogo
+                  showGst={false}
+                >
+                  <h3 className="text-sm sm:text-base font-black mt-1.5 tracking-wide text-white">
+                    DIGITAL STUDENT ID CARD
+                  </h3>
+                </PrintableLibraryHeader>
               </div>
               <div className="p-5 flex flex-col items-center text-center gap-3">
                 {student.photoUrl ? (
@@ -1865,26 +1897,28 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                     {student.name.charAt(0).toUpperCase()}
                   </div>
                 )}
-                <div>
-                  <h4 className="text-lg font-black text-slate-900">{student.name}</h4>
+                <div className="w-full min-w-0">
+                  <h4 className="text-lg font-black text-slate-900 break-words whitespace-normal">
+                    {student.name}
+                  </h4>
                   <p className="font-mono text-xs font-bold text-indigo-700">{student.studentId}</p>
                 </div>
                 <div className="w-full bg-slate-50 rounded-xl border border-slate-200 p-3 text-xs space-y-1.5 text-left">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Plan</span>
-                    <span className="font-bold">{student.planName}</span>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Plan</span>
+                    <span className="font-bold text-right break-words">{student.planName}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Seat</span>
-                    <span className="font-bold">{student.allottedSeatNumber || 'Unassigned'}</span>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Seat</span>
+                    <span className="font-bold text-right">{student.allottedSeatNumber || 'Unassigned'}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Valid Upto</span>
-                    <span className="font-bold text-indigo-700">{student.expiryDate}</span>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Valid Upto</span>
+                    <span className="font-bold text-indigo-700 text-right">{student.expiryDate}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Mobile</span>
-                    <span className="font-mono font-bold">{student.mobile}</span>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">Mobile</span>
+                    <span className="font-mono font-bold text-right">{student.mobile}</span>
                   </div>
                 </div>
                 <QRCodeView value={qrPayload} size={110} label={student.studentId} />
@@ -2467,29 +2501,27 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
 
       {/* Printable & Downloadable Verified Receipt Modal */}
       {receiptModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain print:static print:p-0 print:bg-white">
+          <div
+            data-print-surface="a4"
+            className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 space-y-4 shadow-2xl border border-slate-200 my-auto max-h-[92dvh] overflow-y-auto overscroll-contain print:max-h-none print:overflow-visible print:shadow-none print:border-none print:max-w-none print-keep-together"
+          >
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
-              <div className="min-w-0 flex-1">
-                {fullLibraryName && (
-                  <h3 className={`font-black text-slate-900 ${getResponsiveTitleSizeClass(fullLibraryName, 'receipt')}`}>
-                    {fullLibraryName}
-                  </h3>
-                )}
-                {librarySubtitle && (
-                  <p className="text-[11px] font-semibold text-indigo-700 mt-0.5 break-words whitespace-normal">
-                    {librarySubtitle}
-                  </p>
-                )}
-                {(libraryContact.address || libraryContact.phone) && (
-                  <p className="text-[10px] text-slate-500 mt-0.5 break-words whitespace-normal">
-                    {[libraryContact.address, libraryContact.phone].filter(Boolean).join(' • ')}
-                  </p>
-                )}
+              <PrintableLibraryHeader
+                libraryNameOverride={fullLibraryName}
+                libraryCodeOverride={libraryCode}
+                settings={librarySettings}
+                variant="receipt"
+                align="left"
+                showLogo
+                showGst
+                showBranchCode
+                className="min-w-0 flex-1"
+              >
                 <p className="text-[11px] text-slate-500 font-mono mt-1">
                   Receipt #{receiptModal.receiptNumber}
                 </p>
-              </div>
+              </PrintableLibraryHeader>
               <button
                 type="button"
                 onClick={() => setReceiptModal(null)}
@@ -2498,35 +2530,35 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Student</span>
-                <span className="font-bold">
+            <div className="space-y-2 text-xs print-keep-together">
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Student</span>
+                <span className="font-bold text-right break-words">
                   {receiptModal.studentName} ({receiptModal.studentCode})
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Plan</span>
-                <span className="font-semibold">{receiptModal.planName}</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Plan</span>
+                <span className="font-semibold text-right break-words">{receiptModal.planName}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Period</span>
-                <span className="font-mono">
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Period</span>
+                <span className="font-mono text-right">
                   {receiptModal.periodStart} → {receiptModal.periodEnd}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Payment Method</span>
-                <span className="font-semibold">{receiptModal.paymentMethod}</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Payment Method</span>
+                <span className="font-semibold text-right">{receiptModal.paymentMethod}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Payment Date</span>
-                <span>{receiptModal.paymentDate}</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Payment Date</span>
+                <span className="text-right">{receiptModal.paymentDate}</span>
               </div>
               {receiptModal.notes && (
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Reference</span>
-                  <span className="text-right font-mono text-[11px]">{receiptModal.notes}</span>
+                  <span className="text-slate-500 shrink-0">Reference</span>
+                  <span className="text-right font-mono text-[11px] break-all">{receiptModal.notes}</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-black">
@@ -2548,6 +2580,9 @@ export const StudentPortalApp: React.FC<StudentPortalAppProps> = ({ portalAccoun
                   downloadVerifiedReceiptFile({
                     libraryName: fullLibraryName,
                     libraryCode: libraryContact.branchCode || libraryCode,
+                    libraryAddress: libraryContact.address,
+                    libraryPhone: libraryContact.phone,
+                    libraryEmail: libraryContact.email,
                     payment: receiptModal,
                   })
                 }

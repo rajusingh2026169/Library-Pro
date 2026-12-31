@@ -3,7 +3,6 @@ import {
   Printer,
   X,
   FileText,
-  Building2,
   Calendar,
   User,
   CheckCircle2,
@@ -22,12 +21,8 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useTenant } from '../../context/TenantContext';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
-import {
-  getFullLibraryName,
-  getLibrarySubtitle,
-  getLibraryContactInfo,
-  getResponsiveTitleSizeClass,
-} from '../../lib/libraryBranding';
+import { PrintableLibraryHeader } from '../common/PrintableLibraryHeader';
+import { getFullLibraryName } from '../../lib/libraryBranding';
 
 export type ReportType = 'circulation' | 'inventory' | 'overdue' | 'members' | 'fines' | 'reading_room';
 
@@ -50,16 +45,6 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
   const isHindi = language === 'hi';
 
   const fullLibraryName = getFullLibraryName(currentLibrary, settings);
-  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
-  const contact = getLibraryContactInfo(settings, currentLibrary);
-  const contactLine = [
-    contact.address,
-    contact.email,
-    contact.phone,
-    contact.branchCode ? `Branch: ${contact.branchCode}` : '',
-  ]
-    .filter(Boolean)
-    .join(' • ');
 
   // Configurable options for the printable PDF
   const defaultTitle = () => {
@@ -230,37 +215,24 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
         {/* ============================================================== */}
         {/* PRINTABLE REPORT DOCUMENT CONTAINER (Visible on Screen & Print) */}
         {/* ============================================================== */}
-        <div id="printable-report-area" className="p-4 sm:p-10 bg-white text-slate-900 text-xs font-sans">
+        <div
+          id="printable-report-area"
+          data-print-surface="a4"
+          className="p-4 sm:p-10 bg-white text-slate-900 text-xs font-sans"
+        >
           {/* Institutional Letterhead Header */}
-          <div className="border-b-2 border-slate-900 pb-4 mb-5">
+          <div className="border-b-2 border-slate-900 pb-4 mb-5 print-keep-together">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="flex items-start gap-3.5 min-w-0">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center font-black text-xl shrink-0 print:border print:border-slate-800">
-                  <Building2 className="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  {fullLibraryName && (
-                    <h1
-                      className={`font-black text-slate-900 tracking-tight uppercase ${getResponsiveTitleSizeClass(
-                        fullLibraryName,
-                        'report'
-                      )}`}
-                    >
-                      {fullLibraryName}
-                    </h1>
-                  )}
-                  {librarySubtitle && (
-                    <h2 className="text-xs sm:text-sm font-bold text-indigo-800 tracking-wide mt-0.5 break-words whitespace-normal">
-                      {librarySubtitle}
-                    </h2>
-                  )}
-                  {contactLine && (
-                    <p className="text-[11px] text-slate-500 mt-1 break-words whitespace-normal">
-                      {contactLine}
-                    </p>
-                  )}
-                </div>
-              </div>
+              <PrintableLibraryHeader
+                currentLibrary={currentLibrary}
+                settings={settings}
+                variant="report"
+                align="left"
+                showLogo
+                showGst
+                showBranchCode
+                className="min-w-0 flex-1"
+              />
 
               {/* Document Metadata Box */}
               <div className="sm:text-right border-l-2 sm:border-l-0 sm:pl-0 pl-3 border-indigo-600 shrink-0">
@@ -309,7 +281,7 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
 
           {/* Executive Summary KPIs Strip (Optional) */}
           {includeKpis && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5 print-keep-together">
               {reportType === 'circulation' && (
                 <>
                   <div className="p-3 rounded-xl border border-slate-300 bg-slate-50">
@@ -882,7 +854,7 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
 
           {/* Official Notes / Policy Remarks (Optional) */}
           {includeRemarks && (
-            <div className="p-3.5 rounded-xl border border-slate-300 bg-slate-50 mb-8">
+            <div className="p-3.5 rounded-xl border border-slate-300 bg-slate-50 mb-8 print-keep-together">
               <span className="block font-bold text-[10px] uppercase tracking-wider text-slate-700 mb-0.5">
                 {isHindi ? 'आधिकारिक नोट एवं अनुपालन शर्तें:' : 'Official Audit Compliance & Policy Notes:'}
               </span>
@@ -892,7 +864,7 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
 
           {/* Institutional Signatures & Verification Seal Block */}
           {includeSignatures && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 pt-6 border-t-2 border-slate-900 mt-10 print:break-inside-avoid">
+            <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 pt-6 border-t-2 border-slate-900 mt-10 print-keep-together print:break-inside-avoid">
               <div className="text-center">
                 <div className="h-14 border-b border-dashed border-slate-400 mb-2"></div>
                 <p className="font-bold text-slate-900 text-xs">{currentUser.displayName}</p>
@@ -923,7 +895,7 @@ export const PrintableReportModal: React.FC<PrintableReportModalProps> = ({
           )}
 
           {/* Document Footer */}
-          <div className="mt-8 pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-[9px] text-slate-400 print:break-inside-avoid">
+          <div className="mt-8 pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-[9px] text-slate-400 print-keep-together print:break-inside-avoid">
             <span className="break-words whitespace-normal text-center sm:text-left">
               {fullLibraryName || 'Official Library Record'} • Institutional Compliance Copy • Ref:{' '}
               {documentRefNumber}

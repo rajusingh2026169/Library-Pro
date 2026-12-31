@@ -87,19 +87,31 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
   ).length;
   const expiredCount = students.filter((s) => s.status === 'expired' || s.expiryDate < today).length;
 
-  const availableSeats = seats.filter((st) => st.status === 'available');
+  const availableSeats = seats.filter((st) => st.status === 'available' && !st.currentStudentId);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingStudent) return;
     const nowIso = new Date().toISOString();
     const consentChanged = editingStudent.whatsappConsent;
+    const combinedName =
+      editingStudent.firstName !== undefined || editingStudent.lastName !== undefined
+        ? `${editingStudent.firstName || ''} ${editingStudent.lastName || ''}`.replace(/\s+/g, ' ').trim() ||
+          editingStudent.name
+        : editingStudent.name;
     const res = await updateStudent(editingStudent.id, {
-      name: editingStudent.name,
+      name: combinedName,
+      firstName: editingStudent.firstName?.trim() || '',
+      lastName: editingStudent.lastName?.trim() || '',
+      dateOfBirth: editingStudent.dateOfBirth || '',
+      gender: editingStudent.gender || undefined,
       mobile: editingStudent.mobile,
       countryCode: editingStudent.countryCode || '+91',
       email: editingStudent.email,
       address: editingStudent.address,
+      city: editingStudent.city?.trim() || '',
+      state: editingStudent.state?.trim() || '',
+      pinCode: editingStudent.pinCode?.trim() || '',
       shift: editingStudent.shift,
       emergencyContact: editingStudent.emergencyContact,
       notes: editingStudent.notes,
@@ -125,7 +137,10 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
         addToast({ type: 'info', title: 'Seat Vacated', message: 'Seat removed from student.' });
       }
     } else if (targetSeatId) {
-      const res = await allotSeat(targetSeatId, reallocatingStudent.id);
+      const res = await allotSeat(targetSeatId, reallocatingStudent.id, {
+        shift: reallocatingStudent.shift,
+        allowReassign: true,
+      });
       if (!res.success) {
         addToast({ type: 'error', title: 'Failed to Allot', message: res.error });
         return;
@@ -481,15 +496,77 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
               </button>
             </div>
             <form onSubmit={handleSaveEdit} className="p-5 space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={editingStudent.name}
-                  onChange={(e) => setEditingStudent({ ...editingStudent, name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">First Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingStudent.firstName ?? editingStudent.name.split(' ')[0] ?? ''}
+                    onChange={(e) => {
+                      const fn = e.target.value;
+                      const ln = editingStudent.lastName ?? editingStudent.name.split(' ').slice(1).join(' ');
+                      setEditingStudent({
+                        ...editingStudent,
+                        firstName: fn,
+                        lastName: ln,
+                        name: `${fn} ${ln}`.replace(/\s+/g, ' ').trim(),
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Last Name</label>
+                  <input
+                    type="text"
+                    value={editingStudent.lastName ?? editingStudent.name.split(' ').slice(1).join(' ') ?? ''}
+                    onChange={(e) => {
+                      const fn = editingStudent.firstName ?? editingStudent.name.split(' ')[0] ?? '';
+                      const ln = e.target.value;
+                      setEditingStudent({
+                        ...editingStudent,
+                        firstName: fn,
+                        lastName: ln,
+                        name: `${fn} ${ln}`.replace(/\s+/g, ' ').trim(),
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={editingStudent.dateOfBirth || ''}
+                    onChange={(e) =>
+                      setEditingStudent({ ...editingStudent, dateOfBirth: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Gender</label>
+                  <select
+                    value={editingStudent.gender || ''}
+                    onChange={(e) =>
+                      setEditingStudent({
+                        ...editingStudent,
+                        gender: (e.target.value || undefined) as RRStudent['gender'],
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"
+                  >
+                    <option value="">-- Select --</option>
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                    <option value="other">Other</option>
+                    <option value="prefer_not_to_say">Prefer not to say</option>
+                  </select>
+                </div>
               </div>
 
               <div>
@@ -546,6 +623,40 @@ export const StudentDirectoryView: React.FC<StudentDirectoryViewProps> = ({
                   onChange={(e) => setEditingStudent({ ...editingStudent, address: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">City</label>
+                  <input
+                    type="text"
+                    value={editingStudent.city || ''}
+                    onChange={(e) => setEditingStudent({ ...editingStudent, city: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">State</label>
+                  <input
+                    type="text"
+                    value={editingStudent.state || ''}
+                    onChange={(e) => setEditingStudent({ ...editingStudent, state: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">PIN Code</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={editingStudent.pinCode || ''}
+                    onChange={(e) =>
+                      setEditingStudent({ ...editingStudent, pinCode: e.target.value.replace(/\D/g, '') })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono"
+                  />
+                </div>
               </div>
 
               <div>

@@ -5,10 +5,9 @@ import { useApp } from '../../context/AppContext';
 import { useTenant } from '../../context/TenantContext';
 import {
   getFullLibraryName,
-  getLibrarySubtitle,
   getLibraryContactInfo,
-  getResponsiveTitleSizeClass,
 } from '../../lib/libraryBranding';
+import { PrintableLibraryHeader } from '../common/PrintableLibraryHeader';
 import { QRCodeView } from '../common/QRCodeView';
 
 interface StudentIdCardModalProps {
@@ -28,7 +27,6 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
   if (!isOpen || !student) return null;
 
   const fullLibraryName = getFullLibraryName(currentLibrary, settings);
-  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
   const contact = getLibraryContactInfo(settings, currentLibrary);
 
   const handlePrint = () => {
@@ -43,15 +41,15 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-scale-in">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2.5 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto overscroll-contain print:static print:p-0 print:bg-white">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full my-auto overflow-hidden border border-slate-200 animate-scale-in print:shadow-none print:border-none print:rounded-none print:my-0">
         {/* Modal Top Header (hidden in print) */}
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between print:hidden">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-indigo-400" />
-            <h3 className="font-bold text-base">Student ID Card (पास / पहचान पत्र)</h3>
+        <div className="px-4 sm:px-6 py-3 sm:py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-indigo-400 shrink-0" />
+            <h3 className="font-bold text-sm sm:text-base truncate">Student ID Card (पास / पहचान पत्र)</h3>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={handlePrint}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold cursor-pointer transition shadow-xs"
@@ -69,38 +67,34 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
         </div>
 
         {/* Printable ID Card Container */}
-        <div className="p-6 bg-slate-100 flex flex-col items-center justify-center">
+        <div className="p-4 sm:p-6 bg-slate-100 flex flex-col items-center justify-center print:p-0 print:bg-white">
           <div
             id="printable-id-card"
-            className="w-full max-w-[390px] bg-white rounded-2xl border-2 border-indigo-600 shadow-xl overflow-hidden relative text-slate-800 select-none"
+            data-print-surface="card"
+            className="w-full max-w-[390px] bg-white rounded-2xl border-2 border-indigo-600 shadow-xl overflow-hidden relative text-slate-800 select-none print-keep-together"
           >
             {/* ID Card Header */}
-            <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white px-5 py-4 text-center relative overflow-hidden">
+            <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white px-4 sm:px-5 py-4 relative overflow-hidden">
               <div className="relative z-10">
-                {fullLibraryName && (
-                  <span
-                    className={`tracking-wider font-extrabold uppercase text-indigo-200 block ${getResponsiveTitleSizeClass(
-                      fullLibraryName,
-                      'card'
-                    )}`}
-                  >
-                    {fullLibraryName}
-                  </span>
-                )}
-                {librarySubtitle && (
-                  <span className="text-[9px] text-indigo-300/90 font-semibold block mt-0.5 break-words whitespace-normal">
-                    {librarySubtitle}
-                  </span>
-                )}
-                <h4 className="text-base font-black tracking-tight mt-1">
-                  READING ROOM PATRON PASS
-                </h4>
-                <p className="text-[10px] text-slate-300 mt-0.5 font-medium">
-                  Silent Study Hall &amp; Digital Learning Center
-                </p>
+                <PrintableLibraryHeader
+                  currentLibrary={currentLibrary}
+                  settings={settings}
+                  variant="card"
+                  theme="dark"
+                  align="center"
+                  showLogo
+                  showGst={false}
+                >
+                  <h4 className="text-sm sm:text-base font-black tracking-tight mt-1.5 text-white">
+                    READING ROOM PATRON PASS
+                  </h4>
+                  <p className="text-[9.5px] text-slate-300 mt-0.5 font-medium">
+                    Silent Study Hall &amp; Digital Learning Center
+                  </p>
+                </PrintableLibraryHeader>
               </div>
               {/* Pattern effect */}
-              <div className="absolute -right-4 -top-4 w-20 h-20 bg-indigo-500/20 rounded-full blur-md" />
+              <div className="absolute -right-4 -top-4 w-20 h-20 bg-indigo-500/20 rounded-full blur-md pointer-events-none" />
             </div>
 
             {/* Photo & Student Main Info */}
@@ -253,9 +247,9 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
         </div>
 
         {/* Modal Bottom Actions */}
-        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between print:hidden">
-          <p className="text-xs text-slate-500">
-            Card is formatted for standard PVC / Card print (3.375" x 2.125").
+        <div className="px-4 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:hidden">
+          <p className="text-[11px] sm:text-xs text-slate-500">
+            Card is formatted for standard PVC / Card print (3.375&quot; x 2.125&quot;).
           </p>
           <div className="flex items-center gap-2">
             <button

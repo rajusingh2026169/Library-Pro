@@ -34,6 +34,7 @@ import { useApp } from '../../context/AppContext';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import {
   getFullLibraryName,
+  getLibraryContactInfo,
   getLibraryFilenamePrefix,
   drawWrappedLibraryHeaderPdf,
 } from '../../lib/libraryBranding';
@@ -1313,8 +1314,13 @@ export const ExcelImportExportView: React.FC = () => {
         XLSX.writeFile(wb, fileName, { bookType: format === 'csv' ? 'csv' : 'xlsx' });
       } else {
         const docPdf = new jsPDF({ orientation: exportView.headers.length > 7 ? 'landscape' : 'portrait' });
+        const contact = getLibraryContactInfo(settings, currentLibrary);
         const tableStartY = drawWrappedLibraryHeaderPdf(docPdf, {
           libraryName: fullLibName,
+          address: contact.address,
+          phone: contact.phone,
+          email: contact.email,
+          gstNumber: contact.gstNumber,
           reportTitle: reportLabel,
           subtitle: `Generated: ${new Date().toLocaleString('en-IN')} | Records: ${activeRows.length}`,
           marginX: 14,

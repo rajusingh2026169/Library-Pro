@@ -19,12 +19,11 @@ import { useTenant } from '../../context/TenantContext';
 import { useReadingRoom } from '../../context/ReadingRoomContext';
 import {
   getFullLibraryName,
-  getLibrarySubtitle,
   getLibraryContactInfo,
   getLibraryFilenamePrefix,
-  getResponsiveTitleSizeClass,
 } from '../../lib/libraryBranding';
 import { Badge } from '../common/Badge';
+import { PrintableLibraryHeader } from '../common/PrintableLibraryHeader';
 import { PrintableReportModal, ReportType } from './PrintableReportModal';
 
 export const ReportsView: React.FC = () => {
@@ -34,9 +33,7 @@ export const ReportsView: React.FC = () => {
   const isHindi = language === 'hi';
 
   const fullLibraryName = getFullLibraryName(currentLibrary, settings);
-  const librarySubtitle = getLibrarySubtitle(fullLibraryName, settings, currentLibrary);
   const contact = getLibraryContactInfo(settings, currentLibrary);
-  const contactLine = [contact.address, contact.email, contact.phone].filter(Boolean).join(' • ');
 
   const [reportType, setReportType] = useState<ReportType>('circulation');
   const [dateFilter, setDateFilter] = useState<'30days' | '90days' | 'all'>('all');
@@ -266,30 +263,18 @@ export const ReportsView: React.FC = () => {
       </div>
 
       {/* Print-Only Official Letterhead Header (when directly printed via browser native print) */}
-      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
+      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4 print-keep-together">
         <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            {fullLibraryName && (
-              <h1
-                className={`font-black text-slate-900 uppercase ${getResponsiveTitleSizeClass(
-                  fullLibraryName,
-                  'report'
-                )}`}
-              >
-                {fullLibraryName}
-              </h1>
-            )}
-            {librarySubtitle && (
-              <h2 className="text-sm font-bold text-indigo-900 mt-0.5 break-words whitespace-normal">
-                {librarySubtitle}
-              </h2>
-            )}
-            {contactLine && (
-              <p className="text-[10px] text-slate-500 mt-0.5 break-words whitespace-normal">
-                {contactLine}
-              </p>
-            )}
-          </div>
+          <PrintableLibraryHeader
+            currentLibrary={currentLibrary}
+            settings={settings}
+            variant="report"
+            align="left"
+            showLogo
+            showGst
+            showBranchCode
+            className="min-w-0 flex-1"
+          />
           <div className="text-right text-[10px] text-slate-600 shrink-0">
             <span className="font-bold uppercase tracking-wider block text-slate-900">OFFICIAL AUDIT REPORT</span>
             <p>Printed: {new Date().toLocaleDateString()} {new Date().toLocaleTimeString()}</p>

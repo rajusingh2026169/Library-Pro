@@ -191,6 +191,12 @@ export const MembersList: React.FC<MembersListProps> = ({
                             : m.memberType}
                         </span>
                         <span className="block text-[11px] text-slate-500 truncate max-w-xs">{m.department}</span>
+                        {m.allottedSeatNumber && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                            Seat {m.allottedSeatNumber}
+                            {m.shift ? ` • ${m.shift.replace('_', ' ')}` : ''}
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3 px-4">
